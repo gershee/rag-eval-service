@@ -10,7 +10,7 @@ from pathlib import Path
 from app.chunking import chunk_text
 from app.config import Settings, get_settings
 from app.db import create_pool, ensure_schema
-from app.embeddings import Embedder, EmbeddingModel
+from app.embeddings import EmbeddingModel, build_embedder
 from app.extract import extract_document_text
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ def ingest_corpus(
     resolved_dir = corpus_dir or Path(cfg.corpus_dir)
     resolved_limit = limit if limit is not None else cfg.corpus_limit
     entries = load_manifest(resolved_dir, limit=resolved_limit)
-    model = embedder or Embedder(cfg.embedding_model)
+    model = embedder or build_embedder(cfg.embedding_model, cfg.embedding_backend)
 
     counts: dict[str, int] = {s: 0 for s in strategies}
     ensure_schema(cfg.database_url)

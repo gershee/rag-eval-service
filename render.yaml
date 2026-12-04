@@ -1,0 +1,15 @@
+# Render Blueprint: free Docker web service using the slim ONNX image.
+# DATABASE_URL (Neon Postgres + pgvector) is set in Render, never committed.
+services:
+  - type: web
+    name: rag-eval-service
+    runtime: docker
+    dockerfilePath: ./Dockerfile.render
+    plan: free
+    region: ohio
+    branch: main
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false

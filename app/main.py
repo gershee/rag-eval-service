@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
 from app.db import create_pool, ensure_schema
-from app.embeddings import Embedder
+from app.embeddings import build_embedder
 from app.generation import GenerationConfigError, GenerationDisabledError, generate_answer
 from app.search import search_bm25, search_hybrid, search_vector
 
@@ -146,7 +146,7 @@ def create_app(
             )
             ensure_schema(cfg.database_url)
             pool = create_pool(cfg.database_url, min_size=1, max_size=8)
-            embedder = Embedder(cfg.embedding_model)
+            embedder = build_embedder(cfg.embedding_model, cfg.embedding_backend)
             app.state.pool = pool
             app.state.embedder = embedder
             try:

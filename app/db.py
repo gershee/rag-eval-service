@@ -7,6 +7,8 @@ from pgvector.psycopg import register_vector
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
 
+_CHECK_CONNECTION = ConnectionPool.check_connection
+
 SCHEMA_STATEMENTS: tuple[str, ...] = (
     "CREATE EXTENSION IF NOT EXISTS vector;",
     """
@@ -66,6 +68,7 @@ def create_pool(database_url: str, min_size: int = 1, max_size: int = 8) -> Conn
         min_size=min_size,
         max_size=max_size,
         configure=register_vector,
+        check=_CHECK_CONNECTION,  # discard connections dropped by DB autosuspend
         open=True,
     )
 

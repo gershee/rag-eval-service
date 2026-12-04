@@ -1,4 +1,9 @@
-"""Local CPU embedding wrapper using sentence-transformers (BAAI/bge-small-en-v1.5)."""
+"""Local CPU embedding wrappers for BAAI/bge-small-en-v1.5 (384-d).
+
+Two interchangeable backends serve the SAME model:
+  - sentence-transformers / PyTorch (default; used by the Docker image)
+  - fastembed / ONNX Runtime (EMBEDDING_BACKEND=fastembed; ~10x lighter, used on 512 MB hosts)
+"""
 
 from __future__ import annotations
 
@@ -51,3 +56,34 @@ class Embedder:
             show_progress_bar=False,
         )
         return vector.tolist()
+
+
+class FastEmbedder:
+    """ONNX Runtime backend (fastembed) for low-memory hosts; same model, normalized 384-d."""
+
+    def __init__(self, model_name: str) -> None:
+        # Lazy import so unit tests and the torch backend need not import onnxruntime.
+        from fastembed import TextEmbedding
+
+        self.model_name = model_name
+        self._model = TextEmbedding(model_name=model_name)
+
+    def embed_documents(self, texts: list[str], batch_size: int = 32) -> list[list[float]]:
+        if not texts:
+            return []
+        return [vec.tolist() for vec in self._model.embed(texts, batch_size=batch_size)]
+
+    def embed_query(self, query: str) -> list[float]:
+        prefixed = f"{BGE_QUERY_PREFIX}{query}"
+        return next(iter(self._model.embed([prefixed]))).tolist()
+
+
+def build_embedder(
+    model_name_or_path: str, backend: str = "sentence-transformers"
+) -> EmbeddingModel:
+    """Construct the configured embedding backend."""
+    if backend == "fastembed":
+        return FastEmbedder(model_name_or_path)
+    if backend == "sentence-transformers":
+        return Embedder(model_name_or_path)
+    raise ValueError(f"Unknown embedding backend: {backend!r}")

@@ -26,6 +26,10 @@ class Settings(BaseSettings):
         default="BAAI/bge-small-en-v1.5",
         description="HuggingFace model ID or local path for 384-d embeddings.",
     )
+    embedding_backend: Literal["sentence-transformers", "fastembed"] = Field(
+        default="sentence-transformers",
+        description="Embedding runtime: PyTorch sentence-transformers or ONNX fastembed.",
+    )
     embedding_dim: int = Field(default=384, ge=1)
 
     corpus_dir: str = Field(default="corpus")

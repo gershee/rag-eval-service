@@ -1,0 +1,30 @@
+# Slim image for 512 MB hosts (Render free): ONNX Runtime (fastembed) instead of PyTorch.
+# Serves the same BAAI/bge-small-en-v1.5 model (384-d). Model is baked in at build time.
+FROM python:3.11-slim
+
+ENV PIP_NO_CACHE_DIR=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    EMBEDDING_BACKEND=fastembed \
+    FASTEMBED_CACHE_PATH=/opt/fastembed-cache \
+    UVICORN_WORKERS=1 \
+    PORT=10000
+
+WORKDIR /app
+
+COPY requirements-render.txt .
+RUN pip install -r requirements-render.txt
+
+COPY scripts/prefetch_model.py scripts/prefetch_model.py
+RUN python scripts/prefetch_model.py
+
+RUN groupadd --system --gid 10001 appuser && \
+    useradd --system --uid 10001 --gid 10001 --create-home appuser && \
+    chmod -R a+rX /opt/fastembed-cache
+COPY --chown=appuser:appuser app ./app
+
+USER appuser
+
+EXPOSE 10000
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --workers ${UVICORN_WORKERS:-1}"]

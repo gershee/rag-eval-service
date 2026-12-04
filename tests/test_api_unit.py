@@ -134,7 +134,7 @@ def test_startup_initializes_schema_before_pool_on_empty_db(monkeypatch) -> None
             return _FakeCursor()
 
     class _FakePool:
-        def __init__(self, *, conninfo, min_size, max_size, configure, open):
+        def __init__(self, *, conninfo, min_size, max_size, configure, check, open):
             assert open is True
             assert configure is register_vector
             events.append("create_pool")
@@ -150,7 +150,7 @@ def test_startup_initializes_schema_before_pool_on_empty_db(monkeypatch) -> None
 
     monkeypatch.setattr("app.db.psycopg.connect", lambda _dsn: _FakePlainConn())
     monkeypatch.setattr("app.db.ConnectionPool", _FakePool)
-    monkeypatch.setattr("app.main.Embedder", lambda _model: _DummyEmbedder())
+    monkeypatch.setattr("app.main.build_embedder", lambda _model, _backend: _DummyEmbedder())
 
     settings = Settings(_env_file=None)
     app = create_app(settings=settings, init_resources=True)
