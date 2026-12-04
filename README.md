@@ -4,6 +4,54 @@ A containerized FastAPI + PostgreSQL 16 (`pgvector`) retrieval, optional RAG gen
 
 ---
 
+## Live demo
+
+**https://rag-eval-service.onrender.com** (free tier, no payment method; see caveats below)
+
+```bash
+curl https://rag-eval-service.onrender.com/health
+curl "https://rag-eval-service.onrender.com/search?q=what+temperature+must+cold+food+be+held+at&k=3"
+# interactive API docs: https://rag-eval-service.onrender.com/docs
+```
+
+Hosting: Render Free web service (512 MB RAM, shared CPU; [`Dockerfile.render`](Dockerfile.render))
+plus Neon Free Postgres 16 with `pgvector` (AWS us-east-1). To fit 512 MB the live instance sets
+`EMBEDDING_BACKEND=fastembed`, which runs the **same** `BAAI/bge-small-en-v1.5` model (384-d) through
+ONNX Runtime instead of PyTorch. The local Docker Compose stack still uses PyTorch/sentence-transformers.
+Corpus, chunking and indexes are identical (33 docs; 663 `fixed` + 865 `structure` chunks).
+
+Measured on the deployed instance (2026-12-04, client in New York, plain `curl`/Python over HTTPS):
+
+| What | Result |
+| --- | --- |
+| Retrieval eval, same 66 questions, all 6 configs (`results/eval_results_cloud.md`) | Recall@10: hybrid/fixed 0.8333, hybrid/structure 0.8485, vector/structure 0.8485 |
+| Warm `GET /search` hybrid, k=10 (8 requests) | 0.91-1.74 s total, median 1.31 s |
+| Warm `mode=bm25` / `mode=vector` (1 request each) | 0.28 s / 0.65 s total |
+| Mean server-side latency in the eval run | hybrid ~1.2 s, vector ~1.2 s, bm25 ~0.08 s |
+| Cold start after ~17.5 min idle (1 sample) | first `/health` took 22.6 s; requests after that took 1.0-2.2 s |
+
+Reading these numbers:
+
+- **Recall@10 matches the local run** (Recall@5 and all vector/bm25 rows are identical to the
+  Docker run; only hybrid MRR/nDCG moved, by less than 0.01, e.g. fixed/hybrid MRR@10 0.5520 local
+  vs 0.5444 cloud). Embeddings were regenerated with the ONNX runtime, so tiny float differences can
+  reorder near-tied candidates; I did not investigate further.
+- **Latency is much higher than the local numbers below.** The free instance has a fraction of a CPU,
+  so embedding the query (the vector and hybrid paths) takes about a second; the BM25 path, which
+  needs no embedding, stays under 0.1 s server-side. Do not compare these to the load-test table.
+- **Cold start:** Render Free spins the service down after 15 minutes without inbound traffic. The next
+  request waits while the container restarts and loads the model (22.6 s in my one measurement; that
+  figure also includes any Neon wake-up, which I did not time separately). An instance that had been
+  idle 14 min 43 s was still awake.
+- **Neon Free** suspends its compute after 5 minutes idle (per Neon's docs) and resumes on the next
+  connection. The app's connection pool is configured to validate connections before use; I did not
+  test a suspend/resume cycle in isolation.
+- Free tiers have usage caps (Render: monthly free instance hours; Neon: monthly compute hours and a
+  storage cap; this corpus uses about 19 MB), and free offerings can change. No load test was run against the live instance.
+- `POST /ask` is disabled on the live instance (`GENERATION_PROVIDER=none`); only retrieval is served.
+
+---
+
 ## Problem Statement
 
 New York City restaurant operators must comply with dense, overlapping rules across NYC Health Code Article 81, Chapter 23 letter-grading rules, the Food Protection Course Training Manual, and DOHMH fact sheets. Searching these regulations purely by exact keywords misses paraphrased operator questions (e.g., *"how long should staff scrub hands"* vs. *"Rub hands together for 20 seconds"*), while pure dense vector search can miss exact section numbers (`§81.09`) or fine amounts (`$200`, `14–27 points`).

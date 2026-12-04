@@ -1,4 +1,7 @@
-# Deployment Guide (NOT Executed / Untested)
+# Deployment Guide (Fly.io, Cloud Run, Supabase sections: NOT Executed / Untested)
+
+> [!NOTE]
+> The Render Free + Neon Free path (`Dockerfile.render`, `render.yaml`) HAS been deployed and measured; see "Live demo" in the README. The Fly.io, Cloud Run and Supabase sections below remain untested.
 
 > [!WARNING]
 > None of the cloud deployment commands below have been executed or verified against live Fly.io, Google Cloud Run, or Supabase accounts. They are provided as reference manifests and commands with the exact resource minimums required by `BAAI/bge-small-en-v1.5` + CPU PyTorch.
