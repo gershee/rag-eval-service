@@ -21,6 +21,8 @@ const TOP_K = __ENV.TOP_K || "10";
 export const options = {
   vus: VUS,
   duration: DURATION,
+  // Needed so --summary-export contains p(50)/p(99), not just the default p(90)/p(95).
+  summaryTrendStats: ["avg", "min", "med", "max", "p(50)", "p(90)", "p(95)", "p(99)"],
 };
 
 export default function () {

@@ -30,9 +30,13 @@ def summarize(levels: list[int], tmp_dir: Path, out_json: Path, out_md: Path) ->
         # k6 summary-export uses "med" for p50 and "rate" for QPS/error rate
         qps = float(reqs.get("rate", 0.0))
         total_requests = int(reqs.get("count", 0))
-        p50 = float(dur.get("med", dur.get("p(50)", 0.0)))
-        p95 = float(dur.get("p(95)", 0.0))
-        p99 = float(dur.get("p(99)", 0.0))
+        missing = [s for s in ("med", "p(95)", "p(99)") if s not in dur]
+        if missing:
+            # Never report a silent 0.0 for a percentile k6 did not export.
+            raise KeyError(f"{summary_path}: http_req_duration lacks {missing}")
+        p50 = float(dur["med"])
+        p95 = float(dur["p(95)"])
+        p99 = float(dur["p(99)"])
         error_rate = float(failed.get("rate", failed.get("value", 0.0)))
 
         rows.append(
@@ -75,7 +79,7 @@ def summarize(levels: list[int], tmp_dir: Path, out_json: Path, out_md: Path) ->
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Summarize k6 JSON exports.")
-    parser.add_argument("--levels", nargs="+", type=int, default=[1, 8, 32])
+    parser.add_argument("--levels", nargs="+", type=int, default=[1, 4, 8])
     parser.add_argument("--tmp-dir", type=Path, default=Path("results/tmp"))
     parser.add_argument("--out-json", type=Path, default=Path("results/loadtest_results.json"))
     parser.add_argument("--out-md", type=Path, default=Path("results/loadtest_results.md"))

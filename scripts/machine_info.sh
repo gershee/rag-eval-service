@@ -38,7 +38,7 @@ fi
 COLIMA_INFO="not detected"
 if command -v colima >/dev/null 2>&1; then
   if COLIMA_RAW="$(colima status 2>&1)"; then
-    COLIMA_INFO="$(echo "${COLIMA_RAW}" | tr '\n' '; ' | sed 's/; $//')"
+    COLIMA_INFO="$(echo "${COLIMA_RAW}" | sed -n 's/.*msg="\(.*\)".*/\1/p' | grep -v 'socket:' | paste -sd ';' - | sed 's/;/; /g')"
   else
     COLIMA_INFO="not running or unreachable from current shell"
   fi

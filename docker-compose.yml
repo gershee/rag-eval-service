@@ -40,10 +40,10 @@ services:
       GENERATION_API_KEY: ${GENERATION_API_KEY:-}
       GENERATION_MODEL: ${GENERATION_MODEL:-}
       UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
-      PORT: ${PORT:-8000}
+      PORT: "8000"  # container listen port is fixed; use API_PORT for the host side
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
-      - "${PORT:-8000}:8000"
+      - "${API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s

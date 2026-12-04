@@ -97,7 +97,7 @@ flowchart LR
 | `make up` | Build and start `db` + `api` containers, wait for `/health` |
 | `make ingest` | Run one-shot `ingest` service for both `fixed` and `structure` |
 | `make eval` | Benchmark all 6 `(strategy, mode)` pairs via `GET /search` |
-| `make loadtest` | Run `grafana/k6` at 1, 8, 32 VUs (10s warmup + 30s each) |
+| `make loadtest` | Run `grafana/k6` at 1, 4, 8 VUs (10s warmup + 30s each) |
 | `make machine` | Write hardware/Docker specs to `results/machine.md` |
 | `make update-readme` | Inject `results/*.md` tables into `README.md` |
 | `make down` | Stop containers |
