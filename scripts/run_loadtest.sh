@@ -32,7 +32,7 @@ for VUS in ${CONCURRENCY_LEVELS}; do
     -e "VUS=${VUS}" \
     -e "DURATION=${DURATION}" \
     "${K6_IMAGE}" \
-    run --summary-export="/results/tmp/k6_vus_${VUS}.json" /loadtest/search.js
+    run --summary-trend-stats="avg,min,med,max,p(90),p(95),p(99)" --summary-export="/results/tmp/k6_vus_${VUS}.json" /loadtest/search.js
 done
 
 PYTHON_BIN="python3"

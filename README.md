@@ -76,15 +76,47 @@ flowchart LR
 
 ### Retrieval Evaluation (`make eval`)
 
-<!-- EVAL_TABLE -->
+<!-- EVAL_TABLE:BEGIN -->
+Evaluated against `http://127.0.0.1:8000` via `GET /search` (66 queries, 33 ingested docs, run at 2026-12-04T11:54:16.910457+00:00).
+
+| Strategy | Mode | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | Mean Latency (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| fixed | vector | 0.6212 | 0.8030 | 0.5231 | 0.5881 | 64.17 |
+| fixed | bm25 | 0.6061 | 0.7424 | 0.4795 | 0.5419 | 41.42 |
+| fixed | hybrid | 0.7424 | 0.8333 | 0.5444 | 0.6130 | 155.84 |
+| structure | vector | 0.7727 | 0.8485 | 0.4947 | 0.5815 | 141.36 |
+| structure | bm25 | 0.5152 | 0.6515 | 0.4035 | 0.4619 | 52.96 |
+| structure | hybrid | 0.6515 | 0.8485 | 0.4611 | 0.5532 | 182.49 |
+<!-- EVAL_TABLE:END -->
 
 ### Load Test (`make loadtest`)
 
-<!-- LOADTEST_TABLE -->
+<!-- LOADTEST_TABLE:BEGIN -->
+k6 load test against `GET /search` (`mode=hybrid`, `strategy=structure`, `k=10`, 10s warmup + 30s per VU level, run at 2026-12-04T11:59:10.262286+00:00).
+
+| VUs | Requests | QPS | p50 (ms) | p95 (ms) | p99 (ms) | Error Rate |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 29 | 0.93 | 1114.09 | 1573.76 | 1614.36 | 0.000% |
+| 4 | 217 | 7.15 | 512.93 | 854.02 | 1296.25 | 0.000% |
+| 8 | 197 | 6.34 | 1087.01 | 2114.15 | 2670.47 | 0.000% |
+<!-- LOADTEST_TABLE:END -->
 
 ### Machine Specs (`make machine`)
 
-<!-- MACHINE -->
+<!-- MACHINE:BEGIN -->
+Captured automatically by `scripts/machine_info.sh` at `2026-12-04T11:54:21Z`:
+
+| Property | Value |
+| --- | --- |
+| OS | macOS 13.7.8 (22H730) (x86_64) |
+| CPU | Intel(R) Core(TM) i5-7360U CPU @ 2.30GHz |
+| Host Cores | 2 physical / 4 logical |
+| Host RAM | 8.00 GiB |
+| Docker CLI | Docker version 29.4.1, build 055a478ea9 |
+| Docker Engine / VM CPUs | 4 |
+| Docker Engine / VM RAM | 3.82 GiB |
+| Colima Status | colima is running using macOS Virtualization.Framework; arch: x86_64; runtime: docker; mountType: virtiofs |
+<!-- MACHINE:END -->
 
 ---
 
