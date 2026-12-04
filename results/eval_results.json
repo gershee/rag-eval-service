@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-04T11:54:16.910457+00:00",
+  "timestamp_utc": "2026-12-04T12:11:49.932243+00:00",
   "api_url": "http://127.0.0.1:8000",
   "evaluation_target": "GET /search (API)",
   "num_queries": 66,
@@ -17,7 +17,7 @@
       "recall_at_10": 0.803,
       "mrr_at_10": 0.5231,
       "ndcg_at_10": 0.5881,
-      "mean_latency_ms": 64.17
+      "mean_latency_ms": 97.06
     },
     {
       "strategy": "fixed",
@@ -27,7 +27,7 @@
       "recall_at_10": 0.7424,
       "mrr_at_10": 0.4795,
       "ndcg_at_10": 0.5419,
-      "mean_latency_ms": 41.42
+      "mean_latency_ms": 42.32
     },
     {
       "strategy": "fixed",
@@ -35,9 +35,9 @@
       "num_queries": 66,
       "recall_at_5": 0.7424,
       "recall_at_10": 0.8333,
-      "mrr_at_10": 0.5444,
-      "ndcg_at_10": 0.613,
-      "mean_latency_ms": 155.84
+      "mrr_at_10": 0.552,
+      "ndcg_at_10": 0.6186,
+      "mean_latency_ms": 132.33
     },
     {
       "strategy": "structure",
@@ -47,7 +47,7 @@
       "recall_at_10": 0.8485,
       "mrr_at_10": 0.4947,
       "ndcg_at_10": 0.5815,
-      "mean_latency_ms": 141.36
+      "mean_latency_ms": 53.93
     },
     {
       "strategy": "structure",
@@ -57,7 +57,7 @@
       "recall_at_10": 0.6515,
       "mrr_at_10": 0.4035,
       "ndcg_at_10": 0.4619,
-      "mean_latency_ms": 52.96
+      "mean_latency_ms": 48.0
     },
     {
       "strategy": "structure",
@@ -65,9 +65,9 @@
       "num_queries": 66,
       "recall_at_5": 0.6515,
       "recall_at_10": 0.8485,
-      "mrr_at_10": 0.4611,
-      "ndcg_at_10": 0.5532,
-      "mean_latency_ms": 182.49
+      "mrr_at_10": 0.4533,
+      "ndcg_at_10": 0.5474,
+      "mean_latency_ms": 116.6
     }
   ]
 }

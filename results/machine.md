@@ -1,4 +1,4 @@
-Captured automatically by `scripts/machine_info.sh` at `2026-12-04T11:54:21Z`:
+Captured automatically by `scripts/machine_info.sh` at `2026-12-04T12:10:25Z`:
 
 | Property | Value |
 | --- | --- |
