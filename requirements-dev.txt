@@ -1,0 +1,14 @@
+# Lightweight local development, test, corpus, and evaluation dependencies
+# (excludes torch and sentence-transformers so unit tests install quickly locally)
+fastapi==0.115.6
+pydantic==2.10.4
+pydantic-settings==2.7.0
+psycopg[binary,pool]==3.2.3
+pgvector==0.3.6
+pypdf==5.1.0
+cryptography==44.0.0
+beautifulsoup4==4.12.3
+lxml==5.3.0
+httpx==0.28.1
+pytest==8.3.4
+ruff==0.8.4

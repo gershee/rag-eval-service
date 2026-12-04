@@ -1,0 +1,23 @@
+[project]
+name = "rag-eval-service"
+version = "0.1.0"
+description = "Containerized RAG and retrieval-evaluation service over NYC DOHMH restaurant regulations"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "evals"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "integration: tests requiring live DB and API server",
+]
