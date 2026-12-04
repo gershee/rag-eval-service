@@ -8,3 +8,4 @@ results/tmp/
 *.log
 .coverage
 *.egg-info/
+docs/
