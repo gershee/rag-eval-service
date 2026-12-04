@@ -1,32 +1,32 @@
 {
-  "timestamp_utc": "2026-12-04T12:14:15.760423+00:00",
+  "timestamp_utc": "2026-12-04T12:21:13.435807+00:00",
   "endpoint": "GET /search?mode=hybrid&strategy=structure&k=10",
   "levels": [
     {
       "vus": 1,
-      "total_requests": 117,
-      "qps": 3.9,
-      "p50_ms": 221.8,
-      "p95_ms": 416.78,
-      "p99_ms": 601.0,
+      "total_requests": 233,
+      "qps": 7.76,
+      "p50_ms": 101.44,
+      "p95_ms": 288.63,
+      "p99_ms": 543.77,
       "error_rate_pct": 0.0
     },
     {
       "vus": 4,
-      "total_requests": 173,
-      "qps": 5.66,
-      "p50_ms": 651.36,
-      "p95_ms": 1114.28,
-      "p99_ms": 1594.02,
+      "total_requests": 374,
+      "qps": 12.34,
+      "p50_ms": 289.99,
+      "p95_ms": 523.31,
+      "p99_ms": 646.61,
       "error_rate_pct": 0.0
     },
     {
       "vus": 8,
-      "total_requests": 277,
-      "qps": 9.16,
-      "p50_ms": 867.38,
-      "p95_ms": 1417.25,
-      "p99_ms": 2094.18,
+      "total_requests": 264,
+      "qps": 8.67,
+      "p50_ms": 809.23,
+      "p95_ms": 1654.63,
+      "p99_ms": 1912.34,
       "error_rate_pct": 0.0
     }
   ]
