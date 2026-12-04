@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.chunking import chunk_text
 from app.config import Settings, get_settings
-from app.db import create_pool, init_schema
+from app.db import create_pool, ensure_schema
 from app.embeddings import Embedder, EmbeddingModel
 from app.extract import extract_document_text
 
@@ -43,11 +43,10 @@ def ingest_corpus(
     model = embedder or Embedder(cfg.embedding_model)
 
     counts: dict[str, int] = {s: 0 for s in strategies}
+    ensure_schema(cfg.database_url)
     pool = create_pool(cfg.database_url, min_size=1, max_size=4)
     try:
         with pool.connection() as conn:
-            init_schema(conn)
-
             for entry in entries:
                 doc_id = str(entry["doc_id"])
                 raw_path = resolved_dir / "raw" / str(entry["filename"])

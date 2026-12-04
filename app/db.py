@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import psycopg
 from pgvector.psycopg import register_vector
 from psycopg import Connection
 from psycopg_pool import ConnectionPool
@@ -50,6 +51,12 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     WHERE strategy = 'structure';
     """,
 )
+
+
+def ensure_schema(database_url: str) -> None:
+    """Open a plain connection and idempotently initialize extension, tables, and indexes."""
+    with psycopg.connect(database_url) as conn:
+        init_schema(conn)
 
 
 def create_pool(database_url: str, min_size: int = 1, max_size: int = 8) -> ConnectionPool:

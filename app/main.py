@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
-from app.db import create_pool, init_schema
+from app.db import create_pool, ensure_schema
 from app.embeddings import Embedder
 from app.generation import GenerationConfigError, GenerationDisabledError, generate_answer
 from app.search import search_bm25, search_hybrid, search_vector
@@ -140,10 +140,12 @@ def create_app(
 
         if init_resources:
             logging.basicConfig(level=getattr(logging, cfg.log_level.upper(), logging.INFO))
-            logger.info("Initializing DB pool and loading embedder %s", cfg.embedding_model)
+            logger.info(
+                "Initializing DB schema, pool, and loading embedder %s",
+                cfg.embedding_model,
+            )
+            ensure_schema(cfg.database_url)
             pool = create_pool(cfg.database_url, min_size=1, max_size=8)
-            with pool.connection() as conn:
-                init_schema(conn)
             embedder = Embedder(cfg.embedding_model)
             app.state.pool = pool
             app.state.embedder = embedder

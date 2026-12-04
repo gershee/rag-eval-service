@@ -76,3 +76,107 @@ def test_search_and_metrics_lite_with_mocked_retrieval(monkeypatch) -> None:
         m_body = metrics.json()
         assert m_body["total_search_requests"] == 1
         assert m_body["requests_by_mode_strategy"] == {"hybrid:structure": 1}
+
+
+def test_startup_initializes_schema_before_pool_on_empty_db(monkeypatch) -> None:
+    """Empty-DB startup must create pgvector/schema on a plain connection before pool configure."""
+    from pgvector.psycopg import register_vector
+
+    state: dict[str, object] = {
+        "has_vector": False,
+        "has_tables": False,
+        "events": [],
+        "closed": False,
+    }
+    events: list[str] = state["events"]  # type: ignore[assignment]
+
+    class _FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, query, _params=None) -> None:
+            sql_text = str(query)
+            if "CREATE EXTENSION IF NOT EXISTS vector" in sql_text:
+                state["has_vector"] = True
+            if "CREATE TABLE IF NOT EXISTS chunks" in sql_text:
+                assert state["has_vector"] is True
+                state["has_tables"] = True
+
+        def fetchall(self) -> list[tuple]:
+            return []
+
+    class _FakePlainConn:
+        def __enter__(self):
+            events.append("plain_connect")
+            return self
+
+        def __exit__(self, exc_type, *_args):
+            events.append("plain_close")
+            return False
+
+        def cursor(self):
+            return _FakeCursor()
+
+        def commit(self) -> None:
+            events.append("schema_commit")
+
+    class _FakePoolConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def cursor(self):
+            return _FakeCursor()
+
+    class _FakePool:
+        def __init__(self, *, conninfo, min_size, max_size, configure, open):
+            assert open is True
+            assert configure is register_vector
+            events.append("create_pool")
+            if not state["has_vector"]:
+                raise ValueError("vector type not found in the database")
+            events.append("register_vector_ok")
+
+        def connection(self):
+            return _FakePoolConn()
+
+        def close(self) -> None:
+            state["closed"] = True
+
+    monkeypatch.setattr("app.db.psycopg.connect", lambda _dsn: _FakePlainConn())
+    monkeypatch.setattr("app.db.ConnectionPool", _FakePool)
+    monkeypatch.setattr("app.main.Embedder", lambda _model: _DummyEmbedder())
+
+    settings = Settings(_env_file=None)
+    app = create_app(settings=settings, init_resources=True)
+
+    with TestClient(app) as client:
+        assert state["has_vector"] is True
+        assert state["has_tables"] is True
+        assert events == [
+            "plain_connect",
+            "schema_commit",
+            "plain_close",
+            "create_pool",
+            "register_vector_ok",
+        ]
+
+        health = client.get("/health")
+        assert health.status_code == 200
+        h_body = health.json()
+        assert h_body["status"] == "ok"
+        assert h_body["database"] == "ok"
+        assert h_body["chunk_counts"] == {}
+        assert h_body["ingested_doc_ids"] == []
+
+        for mode in ("vector", "bm25", "hybrid"):
+            resp = client.get("/search", params={"q": "cold holding", "mode": mode})
+            assert resp.status_code == 200
+            assert resp.json()["results"] == []
+
+    assert state["closed"] is True

@@ -7,6 +7,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-rag}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     ports:
       - "5432:5432"
     healthcheck:
@@ -18,6 +19,7 @@ services:
       - rag-eval-net
 
   api:
+    image: rag-eval-service-api
     build:
       context: .
       dockerfile: Dockerfile
@@ -52,9 +54,7 @@ services:
       - rag-eval-net
 
   ingest:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: rag-eval-service-api
     profiles: ["ingest"]
     depends_on:
       db:
