@@ -20,6 +20,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Pre-bake BAAI/bge-small-en-v1.5 into /opt/models so container startup needs no network
 RUN python -c "from sentence_transformers import SentenceTransformer; m = SentenceTransformer('BAAI/bge-small-en-v1.5', device='cpu'); m.save('/opt/models/bge-small-en-v1.5')" && \
+    chmod -R a+rX /opt/models && \
     rm -rf /opt/hf-cache
 
 
