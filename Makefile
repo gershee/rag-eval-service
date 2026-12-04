@@ -1,0 +1,45 @@
+.PHONY: up down ingest eval loadtest test lint machine update-readme all
+
+PYTHON := $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; elif command -v python3.11 >/dev/null 2>&1; then echo python3.11; else echo python3; fi)
+PYTEST := $(shell if [ -x .venv/bin/pytest ]; then echo .venv/bin/pytest; else echo "$(PYTHON) -m pytest"; fi)
+RUFF := $(shell if [ -x .venv/bin/ruff ]; then echo .venv/bin/ruff; else echo "$(PYTHON) -m ruff"; fi)
+COMPOSE := docker compose
+
+up:
+	$(COMPOSE) up -d --build db api
+	@echo "Waiting for API healthcheck..."
+	@for i in $$(seq 1 30); do \
+		if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then \
+			echo "API is healthy."; \
+			exit 0; \
+		fi; \
+		sleep 2; \
+	done; \
+	echo "API did not become healthy in time"; exit 1
+
+down:
+	$(COMPOSE) down
+
+ingest:
+	$(COMPOSE) --profile ingest run --rm ingest
+
+eval:
+	$(PYTHON) evals/run_eval.py --api-url http://127.0.0.1:8000
+
+loadtest:
+	bash scripts/run_loadtest.sh
+
+test:
+	$(PYTEST) -m "not integration" -v
+
+lint:
+	$(RUFF) check .
+	$(RUFF) format --check .
+
+machine:
+	bash scripts/machine_info.sh
+
+update-readme:
+	$(PYTHON) scripts/update_readme.py
+
+all: lint test up ingest eval loadtest machine update-readme

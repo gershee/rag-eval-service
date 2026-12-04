@@ -1,0 +1,37 @@
+# Fly.io configuration (NOT executed / untested in this repository).
+# See DEPLOY.md for setup commands, secrets, and Postgres / pgvector notes.
+app = "nyc-restaurant-rag-eval"
+primary_region = "ewr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8000"
+  UVICORN_WORKERS = "1"
+  DEFAULT_STRATEGY = "structure"
+  DEFAULT_SEARCH_MODE = "hybrid"
+  DEFAULT_TOP_K = "10"
+  RRF_K = "60"
+  GENERATION_PROVIDER = "none"
+  EMBEDDING_MODEL = "/opt/models/bge-small-en-v1.5"
+  HF_HUB_OFFLINE = "1"
+  TRANSFORMERS_OFFLINE = "1"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "30s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "2048mb"
