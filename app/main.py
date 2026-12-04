@@ -1,0 +1,272 @@
+"""FastAPI application for hybrid RAG retrieval and optional generation."""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections import defaultdict
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from app.config import Settings, get_settings
+from app.db import create_pool, init_schema
+from app.embeddings import Embedder
+from app.generation import GenerationConfigError, GenerationDisabledError, generate_answer
+from app.search import search_bm25, search_hybrid, search_vector
+
+logger = logging.getLogger(__name__)
+
+
+class SearchHit(BaseModel):
+    chunk_id: int
+    doc_id: str
+    strategy: str
+    ordinal: int
+    text: str
+    char_start: int
+    char_end: int
+    title: str
+    url: str
+    format: str
+    score: float
+    vector_score: float | None = None
+    bm25_score: float | None = None
+
+
+class SearchResponse(BaseModel):
+    query: str
+    mode: Literal["vector", "bm25", "hybrid"]
+    strategy: Literal["fixed", "structure"]
+    k: int
+    latency_ms: float
+    results: list[SearchHit]
+
+
+class AskRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=2000)
+    k: int = Field(default=5, ge=1, le=20)
+    mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
+    strategy: Literal["fixed", "structure"] = "structure"
+
+
+class AskResponse(BaseModel):
+    query: str
+    answer: str
+    mode: Literal["vector", "bm25", "hybrid"]
+    strategy: Literal["fixed", "structure"]
+    sources: list[SearchHit]
+
+
+class HealthResponse(BaseModel):
+    status: str
+    database: str
+    chunk_counts: dict[str, int]
+    ingested_doc_ids: list[str]
+    generation_provider: str
+
+
+def _record_metrics(app: FastAPI, mode: str, strategy: str, latency_ms: float) -> None:
+    metrics = app.state.metrics
+    metrics["total_search_requests"] += 1
+    metrics["total_latency_ms"] += latency_ms
+    metrics["by_mode_strategy"][f"{mode}:{strategy}"] += 1
+
+
+def _run_retrieval(
+    *,
+    request: Request,
+    query: str,
+    k: int,
+    mode: Literal["vector", "bm25", "hybrid"],
+    strategy: Literal["fixed", "structure"],
+) -> tuple[list[dict], float]:
+    settings: Settings = request.app.state.settings
+    pool = request.app.state.pool
+    embedder = request.app.state.embedder
+
+    if pool is None:
+        raise HTTPException(status_code=503, detail="Database pool is not initialized.")
+
+    t0 = time.perf_counter()
+    query_vec: list[float] | None = None
+    if mode in ("vector", "hybrid"):
+        if embedder is None:
+            raise HTTPException(status_code=503, detail="Embedding model is not loaded.")
+        query_vec = embedder.embed_query(query)
+
+    with pool.connection() as conn:
+        if mode == "vector":
+            assert query_vec is not None
+            hits = search_vector(conn, query_vec, strategy=strategy, k=k)
+        elif mode == "bm25":
+            hits = search_bm25(conn, query, strategy=strategy, k=k)
+        else:
+            assert query_vec is not None
+            hits = search_hybrid(
+                conn,
+                query,
+                query_vec,
+                strategy=strategy,
+                k=k,
+                rrf_k=settings.rrf_k,
+                candidate_pool=settings.rrf_candidate_pool,
+            )
+
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+    _record_metrics(request.app, mode, strategy, latency_ms)
+    return hits, latency_ms
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    init_resources: bool = True,
+) -> FastAPI:
+    """Create and configure the FastAPI app."""
+    cfg = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.settings = cfg
+        app.state.started_at = time.time()
+        app.state.metrics = {
+            "total_search_requests": 0,
+            "total_latency_ms": 0.0,
+            "by_mode_strategy": defaultdict(int),
+        }
+
+        if init_resources:
+            logging.basicConfig(level=getattr(logging, cfg.log_level.upper(), logging.INFO))
+            logger.info("Initializing DB pool and loading embedder %s", cfg.embedding_model)
+            pool = create_pool(cfg.database_url, min_size=1, max_size=8)
+            with pool.connection() as conn:
+                init_schema(conn)
+            embedder = Embedder(cfg.embedding_model)
+            app.state.pool = pool
+            app.state.embedder = embedder
+            try:
+                yield
+            finally:
+                pool.close()
+        else:
+            if not hasattr(app.state, "pool"):
+                app.state.pool = None
+            if not hasattr(app.state, "embedder"):
+                app.state.embedder = None
+            yield
+
+    app = FastAPI(
+        title="NYC Restaurant Regulations RAG & Retrieval-Eval Service",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    app.state.settings = cfg
+    app.state.started_at = time.time()
+    app.state.metrics = {
+        "total_search_requests": 0,
+        "total_latency_ms": 0.0,
+        "by_mode_strategy": defaultdict(int),
+    }
+
+    @app.get("/health", response_model=HealthResponse)
+    def health(request: Request) -> HealthResponse:
+        pool = getattr(request.app.state, "pool", None)
+        if pool is None:
+            raise HTTPException(status_code=503, detail="Database pool not available")
+
+        try:
+            with pool.connection() as conn, conn.cursor() as cur:
+                cur.execute("SELECT 1;")
+                cur.execute("SELECT strategy, COUNT(*) FROM chunks GROUP BY strategy;")
+                counts = {row[0]: int(row[1]) for row in cur.fetchall()}
+                cur.execute("SELECT doc_id FROM documents ORDER BY doc_id;")
+                doc_ids = [row[0] for row in cur.fetchall()]
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Database check failed: {exc}") from exc
+
+        return HealthResponse(
+            status="ok",
+            database="ok",
+            chunk_counts=counts,
+            ingested_doc_ids=doc_ids,
+            generation_provider=request.app.state.settings.generation_provider,
+        )
+
+    @app.get("/search", response_model=SearchResponse)
+    def search(
+        request: Request,
+        q: str = Query(..., min_length=1, max_length=2000, description="Search query text"),
+        k: int = Query(default=cfg.default_top_k, ge=1, le=cfg.max_top_k),
+        mode: Literal["vector", "bm25", "hybrid"] = Query(default=cfg.default_search_mode),
+        strategy: Literal["fixed", "structure"] = Query(default=cfg.default_strategy),
+    ) -> SearchResponse:
+        hits, latency_ms = _run_retrieval(
+            request=request,
+            query=q,
+            k=k,
+            mode=mode,
+            strategy=strategy,
+        )
+        return SearchResponse(
+            query=q,
+            mode=mode,
+            strategy=strategy,
+            k=k,
+            latency_ms=latency_ms,
+            results=[SearchHit(**hit) for hit in hits],
+        )
+
+    @app.post("/ask", response_model=AskResponse)
+    async def ask(request: Request, body: AskRequest) -> AskResponse:
+        app_settings: Settings = request.app.state.settings
+        if app_settings.generation_provider == "none":
+            raise HTTPException(
+                status_code=501,
+                detail=(
+                    "Answer generation is disabled (GENERATION_PROVIDER=none). "
+                    "Use GET /search for retrieval, or configure "
+                    "GENERATION_PROVIDER=openai-compatible."
+                ),
+            )
+
+        hits, _ = _run_retrieval(
+            request=request,
+            query=body.query,
+            k=body.k,
+            mode=body.mode,
+            strategy=body.strategy,
+        )
+        try:
+            answer = await generate_answer(body.query, hits, app_settings)
+        except GenerationDisabledError as exc:
+            raise HTTPException(status_code=501, detail=str(exc)) from exc
+        except GenerationConfigError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+        return AskResponse(
+            query=body.query,
+            answer=answer,
+            mode=body.mode,
+            strategy=body.strategy,
+            sources=[SearchHit(**hit) for hit in hits],
+        )
+
+    @app.get("/metrics-lite")
+    def metrics_lite(request: Request) -> dict[str, object]:
+        m = request.app.state.metrics
+        total_req = int(m["total_search_requests"])
+        mean_ms = round(m["total_latency_ms"] / total_req, 3) if total_req > 0 else 0.0
+        return {
+            "uptime_seconds": round(time.time() - request.app.state.started_at, 2),
+            "total_search_requests": total_req,
+            "mean_search_latency_ms": mean_ms,
+            "requests_by_mode_strategy": dict(m["by_mode_strategy"]),
+        }
+
+    return app
+
+
+app = create_app()

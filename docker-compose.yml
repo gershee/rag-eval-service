@@ -1,0 +1,80 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rag}
+      POSTGRES_DB: ${POSTGRES_DB:-rag}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rag} -d ${POSTGRES_DB:-rag}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - rag-eval-net
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:-rag}@db:5432/${POSTGRES_DB:-rag}
+      EMBEDDING_MODEL: /opt/models/bge-small-en-v1.5
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      DEFAULT_STRATEGY: ${DEFAULT_STRATEGY:-structure}
+      DEFAULT_SEARCH_MODE: ${DEFAULT_SEARCH_MODE:-hybrid}
+      DEFAULT_TOP_K: ${DEFAULT_TOP_K:-10}
+      RRF_K: ${RRF_K:-60}
+      GENERATION_PROVIDER: ${GENERATION_PROVIDER:-none}
+      GENERATION_BASE_URL: ${GENERATION_BASE_URL:-}
+      GENERATION_API_KEY: ${GENERATION_API_KEY:-}
+      GENERATION_MODEL: ${GENERATION_MODEL:-}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
+      PORT: ${PORT:-8000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks:
+      - rag-eval-net
+
+  ingest:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["ingest"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:-rag}@db:5432/${POSTGRES_DB:-rag}
+      EMBEDDING_MODEL: /opt/models/bge-small-en-v1.5
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      CORPUS_DIR: /app/corpus
+      CORPUS_LIMIT: ${CORPUS_LIMIT:-}
+    volumes:
+      - ./corpus:/app/corpus:ro
+    command: ["python", "-m", "app.ingest", "--strategy", "all"]
+    networks:
+      - rag-eval-net
+
+volumes:
+  pgdata:
+
+networks:
+  rag-eval-net:
+    name: rag-eval-net
