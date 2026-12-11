@@ -6,10 +6,14 @@ import logging
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
+from starlette.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.db import create_pool, ensure_schema
@@ -18,6 +22,19 @@ from app.generation import GenerationConfigError, GenerationDisabledError, gener
 from app.search import search_bm25, search_hybrid, search_vector
 
 logger = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+DESCRIPTION = (
+    "Hybrid retrieval over 33 public NYC DOHMH restaurant-regulation documents: "
+    "pgvector cosine search, Postgres full-text search (`mode=bm25`, ts_rank_cd), "
+    "and reciprocal rank fusion (`mode=hybrid`).\n\n"
+    "`GET /search` is open (retrieval only). `POST /ask` (LLM answer generation) "
+    "returns 501 unless a generation provider is configured; it is off on the public demo.\n\n"
+    "Retrieval quality is measured with a 66-question eval set (Recall@k, MRR, nDCG); "
+    "code and results: https://github.com/gershee/rag-eval-service. "
+    "Free tier: the first request after 15 min idle can take ~30 s."
+)
 
 
 class SearchHit(BaseModel):
@@ -162,9 +179,12 @@ def create_app(
 
     app = FastAPI(
         title="NYC Restaurant Regulations RAG & Retrieval-Eval Service",
+        description=DESCRIPTION,
         version="0.1.0",
+        docs_url=None,
         lifespan=lifespan,
     )
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.state.settings = cfg
     app.state.started_at = time.time()
     app.state.metrics = {
@@ -172,6 +192,44 @@ def create_app(
         "total_latency_ms": 0.0,
         "by_mode_strategy": defaultdict(int),
     }
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", media_type="text/html; charset=utf-8")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> FileResponse:
+        return FileResponse(STATIC_DIR / "favicon.ico", media_type="image/x-icon")
+
+    @app.get("/docs", include_in_schema=False)
+    def custom_swagger_ui_html() -> HTMLResponse:
+        swagger = get_swagger_ui_html(
+            openapi_url=app.openapi_url or "/openapi.json",
+            title=f"{app.title} - API docs",
+            swagger_favicon_url="/static/favicon.svg",
+        )
+        html = swagger.body.decode("utf-8")
+        html = html.replace(
+            "<head>",
+            '<head>\n    <meta name="viewport" content="width=device-width, initial-scale=1">',
+            1,
+        )
+        topbar = (
+            '<nav class="rag-topbar" aria-label="Demo navigation" '
+            'style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;'
+            "background:#0b0c0e;color:#f4f1eb;border-bottom:1px solid rgba(244,241,235,.12);"
+            "padding:10px 16px;"
+            'font:500 14px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif;">'
+            '<a href="/" style="color:#f2a56f;text-decoration:none;font-weight:600;">'
+            "← Demo home</a>"
+            '<a href="https://github.com/gershee/rag-eval-service" '
+            'style="color:#f4f1eb;text-decoration:none;">GitHub</a>'
+            '<a href="https://gershlabs.dev/work/rag-eval-service/" '
+            'style="color:#f4f1eb;text-decoration:none;">Case study</a>'
+            "</nav>"
+        )
+        html = html.replace("<body>", f"<body>\n    {topbar}", 1)
+        return HTMLResponse(html)
 
     @app.get("/health", response_model=HealthResponse)
     def health(request: Request) -> HealthResponse:
