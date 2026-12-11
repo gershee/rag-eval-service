@@ -115,8 +115,17 @@ def ollama_generate(messages: list[dict], model: str, base: str) -> str:
     return resp.json()["message"]["content"].strip()
 
 
-def stage_generate(generator: str, model: str, base: str, run: str) -> None:
-    rows = read_jsonl(OUT / "contexts.jsonl")
+def select_subset(rows: list[dict], every: int) -> list[dict]:
+    """Deterministic balanced subset: every Nth answerable and every Nth unanswerable row."""
+    if every <= 1:
+        return rows
+    ans = [r for r in rows if r["answerable"]][::every]
+    una = [r for r in rows if not r["answerable"]][::every]
+    return ans + una
+
+
+def stage_generate(generator: str, model: str, base: str, run: str, every: int = 1) -> None:
+    rows = select_subset(read_jsonl(OUT / "contexts.jsonl"), every)
     out_path = OUT / f"answers_{run}.jsonl"
     done = {r["qid"]: r for r in read_jsonl(out_path)} if out_path.exists() else {}
     for idx, item in enumerate(rows, start=1):
@@ -138,9 +147,10 @@ def stage_generate(generator: str, model: str, base: str, run: str) -> None:
         print(f"[{idx}/{len(rows)}] {item['qid']} {done[item['qid']]['gen_seconds']}s")
 
 
-def stage_score(run: str, generator_label: str) -> dict:
+def stage_score(run: str, generator_label: str, every: int = 1) -> dict:
     ctx = {r["qid"]: r for r in read_jsonl(OUT / "contexts.jsonl")}
-    answers = read_jsonl(OUT / f"answers_{run}.jsonl")
+    keep = {r["qid"] for r in select_subset(list(ctx.values()), every)}
+    answers = [a for a in read_jsonl(OUT / f"answers_{run}.jsonl") if a["qid"] in keep]
     scored = [score_item({**ctx[a["qid"]], "answer": a["answer"]}) for a in answers]
     summary = aggregate(scored)
     gen_s = sorted(a["gen_seconds"] for a in answers)
@@ -216,18 +226,22 @@ def main() -> None:
     g.add_argument("--model", default="qwen2.5:1.5b")
     g.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     g.add_argument("--run", default=None)
+    g.add_argument("--every", type=int, default=1, help="balanced subset: every Nth question")
     s = sub.add_parser("score")
     s.add_argument("--run", required=True)
     s.add_argument("--label", default=None)
+    s.add_argument("--every", type=int, default=1)
     args = parser.parse_args()
 
     if args.stage == "retrieve":
         stage_retrieve(args.k, args.strategy, args.mode)
     elif args.stage == "generate":
         run = args.run or ("mock" if args.generator == "mock" else f"ollama-{args.model}")
-        stage_generate(args.generator, args.model, args.ollama_url, run.replace(":", "-"))
+        stage_generate(
+            args.generator, args.model, args.ollama_url, run.replace(":", "-"), args.every
+        )
     else:
-        stage_score(args.run, args.label or args.run)
+        stage_score(args.run, args.label or args.run, args.every)
 
 
 if __name__ == "__main__":

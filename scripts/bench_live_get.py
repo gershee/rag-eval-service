@@ -59,7 +59,8 @@ def main() -> None:
     samples: dict[str, list[float]] = {}
     server: dict[str, list[float]] = {}
     errors = 0
-    with httpx.Client(base_url=BASE, timeout=120, headers={"User-Agent": "rag-eval-bench/1.0"}) as c:
+    headers = {"User-Agent": "rag-eval-bench/1.0"}
+    with httpx.Client(base_url=BASE, timeout=120, headers=headers) as c:
         t0 = time.perf_counter()
         first = c.get("/health")
         first_ms = (time.perf_counter() - t0) * 1000
