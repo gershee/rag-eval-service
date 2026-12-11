@@ -1,4 +1,27 @@
-.PHONY: up down ingest eval loadtest test lint machine update-readme all
+.PHONY: up down ingest eval loadtest test lint machine update-readme all \
+	fetch-scale ingest-scale bench-pgvector grounded-set grounded-eval-mock grounded-eval-ollama
+.DEFAULT_GOAL := up
+
+fetch-scale:
+	$(PYTHON) scripts/fetch_scale_corpus.py
+
+ingest-scale:
+	bash scripts/ingest_scale.sh
+
+bench-pgvector:
+	$(PYTHON) scripts/bench_pgvector.py --sizes 1528 4000 0
+
+grounded-set:
+	$(PYTHON) -m evals.build_grounded_set
+
+grounded-eval-mock:
+	$(PYTHON) -m evals.run_grounded_eval retrieve --k 3 --strategy structure --mode hybrid
+	$(PYTHON) -m evals.run_grounded_eval generate --generator mock
+	$(PYTHON) -m evals.run_grounded_eval score --run mock --label "mock extractive baseline (harness check, not a model)"
+
+grounded-eval-ollama:
+	$(PYTHON) -m evals.run_grounded_eval generate --generator ollama --model qwen2.5:0.5b
+	$(PYTHON) -m evals.run_grounded_eval score --run ollama-qwen2.5-0.5b --label "qwen2.5:0.5b (Ollama, local CPU)"
 
 PYTHON := $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; elif command -v python3.11 >/dev/null 2>&1; then echo python3.11; else echo python3; fi)
 PYTEST := $(shell if [ -x .venv/bin/pytest ]; then echo .venv/bin/pytest; else echo "$(PYTHON) -m pytest"; fi)

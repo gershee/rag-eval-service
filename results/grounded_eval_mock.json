@@ -2,13 +2,13 @@
   "run": "mock",
   "generator": "mock extractive baseline (harness check, not a model)",
   "retrieval": {
-    "k": 5,
+    "k": 3,
     "strategy": "structure",
     "mode": "hybrid",
     "n_chunks": 5033,
     "n_docs": 58
   },
-  "scored_at": "2026-12-11T07:58:47.403293+00:00",
+  "scored_at": "2026-12-11T08:34:32.377993+00:00",
   "gen_seconds_median": 0.0,
   "summary": {
     "n_total": 60,
@@ -19,56 +19,56 @@
       0.699,
       0.9721
     ],
-    "false_refusal_rate": 0.65,
+    "false_refusal_rate": 0.675,
     "false_refusal_rate_ci": [
-      0.4951,
-      0.7787
+      0.5202,
+      0.7992
     ],
-    "refusal_accuracy": 0.5333,
+    "refusal_accuracy": 0.5167,
     "refusal_accuracy_ci": [
-      0.4089,
-      0.6537
+      0.3931,
+      0.6383
     ],
-    "gold_in_context_rate": 0.725,
+    "gold_in_context_rate": 0.575,
     "gold_in_context_rate_ci": [
-      0.5716,
-      0.8389
+      0.4219,
+      0.7149
     ],
     "citation_rate": 1.0,
     "citation_rate_ci": [
-      0.7847,
+      0.7719,
       1.0
     ],
-    "citation_precision": 0.3571,
+    "citation_precision": 0.3846,
     "citation_precision_ci": [
-      0.1634,
-      0.6124
+      0.1771,
+      0.6448
     ],
-    "citation_recall": 0.3571,
+    "citation_recall": 0.3846,
     "citation_recall_ci": [
-      0.1634,
-      0.6124
+      0.1771,
+      0.6448
     ],
-    "citation_recall_given_gold": 0.5,
+    "citation_recall_given_gold": 0.5556,
     "citation_recall_given_gold_ci": [
-      0.2366,
-      0.7634
+      0.2666,
+      0.8112
     ],
     "invalid_citation_count": 0,
     "faithfulness_mean": 1.0,
     "faithful_answer_rate": 1.0,
     "faithful_answer_rate_ci": [
-      0.7847,
+      0.7719,
       1.0
     ],
     "sentence_support_rate": 1.0,
     "sentence_support_rate_ci": [
-      0.7847,
+      0.7719,
       1.0
     ],
     "number_support_rate": 1.0,
     "number_support_rate_ci": [
-      0.7847,
+      0.7719,
       1.0
     ]
   },
@@ -94,7 +94,7 @@
       "n_citations": 0,
       "invalid_citations": [],
       "cited_gold": 0,
-      "gold_in_context": true,
+      "gold_in_context": false,
       "uncited": true,
       "faithfulness": null,
       "n_sentences": 0,
@@ -220,7 +220,7 @@
       "n_citations": 0,
       "invalid_citations": [],
       "cited_gold": 0,
-      "gold_in_context": true,
+      "gold_in_context": false,
       "uncited": true,
       "faithfulness": null,
       "n_sentences": 0,
@@ -416,7 +416,7 @@
       "n_citations": 1,
       "invalid_citations": [],
       "cited_gold": 0,
-      "gold_in_context": true,
+      "gold_in_context": false,
       "uncited": false,
       "faithfulness": 1.0,
       "n_sentences": 1,
@@ -430,7 +430,7 @@
       "n_citations": 0,
       "invalid_citations": [],
       "cited_gold": 0,
-      "gold_in_context": true,
+      "gold_in_context": false,
       "uncited": true,
       "faithfulness": null,
       "n_sentences": 0,
@@ -458,7 +458,7 @@
       "n_citations": 0,
       "invalid_citations": [],
       "cited_gold": 0,
-      "gold_in_context": true,
+      "gold_in_context": false,
       "uncited": true,
       "faithfulness": null,
       "n_sentences": 0,
@@ -514,7 +514,7 @@
       "n_citations": 0,
       "invalid_citations": [],
       "cited_gold": 0,
-      "gold_in_context": true,
+      "gold_in_context": false,
       "uncited": true,
       "faithfulness": null,
       "n_sentences": 0,
@@ -566,15 +566,15 @@
     {
       "qid": "q061",
       "answerable": true,
-      "refused": false,
-      "n_citations": 1,
+      "refused": true,
+      "n_citations": 0,
       "invalid_citations": [],
       "cited_gold": 0,
       "gold_in_context": false,
-      "uncited": false,
-      "faithfulness": 1.0,
-      "n_sentences": 1,
-      "n_supported": 1,
+      "uncited": true,
+      "faithfulness": null,
+      "n_sentences": 0,
+      "n_supported": 0,
       "unsupported_numbers": []
     },
     {

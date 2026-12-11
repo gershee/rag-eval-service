@@ -172,6 +172,31 @@ Captured automatically by `scripts/machine_info.sh` at `2026-12-04T12:10:25Z`:
 
 ---
 
+## Scale benchmark and grounded-generation eval (local, `scale-eval` branch)
+
+Full method and tables: [docs/EVAL.md](docs/EVAL.md). All measured on the i5-7360U Mac below
+(Postgres in a 2 vCPU / 2 GiB Colima VM), not on the live instance.
+
+- **Corpus 5.2x larger:** added 25 parts of 21 CFR (FDA food safety and labeling, eCFR
+  2025-12-01, public domain) via [scripts/fetch_scale_corpus.py](scripts/fetch_scale_corpus.py):
+  58 docs, 8,014 chunks (2,981 `fixed` + 5,033 `structure`). See
+  [corpus_scale/README.md](corpus_scale/README.md).
+- **Retrieval held up with in-domain distractors:** on the same 66 questions, structure/hybrid
+  Recall@10 stayed 0.8485 and structure/vector went 0.8485 -> 0.8333; fixed/hybrid dropped
+  0.8333 -> 0.7727 (BM25 pulls federal passages into the fusion).
+- **pgvector HNSW** (m=16, ef_construction=64): build 0.44 s / 1.23 s / 2.00 s at
+  1,528 / 4,000 / 8,014 vectors; at `ef_search=80` Recall@10 vs exact 0.9955 / 0.9940 / 0.9975
+  with p50 1.9-2.2 ms and p99 3.1-4.6 ms (client wall time); exact scan p50 grows 2.2 -> 4.8 ms.
+  Query embedding (~13 ms) costs more than the search at this size.
+- **Grounded generation eval:** 60 questions (40 answerable with gold spans, 20 unanswerable,
+  mechanically checked absent from both corpora) scoring citation precision/recall, lexical
+  faithfulness and refusal accuracy, run with a local Ollama model (no paid API). Results:
+  GROUNDED_README_LINE
+- **Live GET probe** (200 requests at 1/s, 0 errors): warm `/search` hybrid p50 1.17 s,
+  p95 1.82 s; bm25 p50 0.14 s. The instance was already warm, so no new cold-start number.
+
+---
+
 ## Local Development & Makefile Targets
 
 | Target | Action |

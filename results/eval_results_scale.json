@@ -1,0 +1,73 @@
+{
+  "timestamp_utc": "2026-12-11T08:36:23.674724+00:00",
+  "api_url": "http://127.0.0.1:8010",
+  "evaluation_target": "GET /search (API)",
+  "num_queries": 66,
+  "num_docs": 58,
+  "chunk_counts": {
+    "fixed": 2981,
+    "structure": 5033
+  },
+  "results": [
+    {
+      "strategy": "fixed",
+      "mode": "vector",
+      "num_queries": 66,
+      "recall_at_5": 0.6212,
+      "recall_at_10": 0.803,
+      "mrr_at_10": 0.5215,
+      "ndcg_at_10": 0.5866,
+      "mean_latency_ms": 44.06
+    },
+    {
+      "strategy": "fixed",
+      "mode": "bm25",
+      "num_queries": 66,
+      "recall_at_5": 0.5909,
+      "recall_at_10": 0.7121,
+      "mrr_at_10": 0.4432,
+      "ndcg_at_10": 0.5071,
+      "mean_latency_ms": 191.1
+    },
+    {
+      "strategy": "fixed",
+      "mode": "hybrid",
+      "num_queries": 66,
+      "recall_at_5": 0.7121,
+      "recall_at_10": 0.7727,
+      "mrr_at_10": 0.5257,
+      "ndcg_at_10": 0.5845,
+      "mean_latency_ms": 263.45
+    },
+    {
+      "strategy": "structure",
+      "mode": "vector",
+      "num_queries": 66,
+      "recall_at_5": 0.7727,
+      "recall_at_10": 0.8333,
+      "mrr_at_10": 0.4819,
+      "ndcg_at_10": 0.5685,
+      "mean_latency_ms": 47.16
+    },
+    {
+      "strategy": "structure",
+      "mode": "bm25",
+      "num_queries": 66,
+      "recall_at_5": 0.5152,
+      "recall_at_10": 0.6364,
+      "mrr_at_10": 0.3884,
+      "ndcg_at_10": 0.4468,
+      "mean_latency_ms": 276.73
+    },
+    {
+      "strategy": "structure",
+      "mode": "hybrid",
+      "num_queries": 66,
+      "recall_at_5": 0.6515,
+      "recall_at_10": 0.8485,
+      "mrr_at_10": 0.4499,
+      "ndcg_at_10": 0.5439,
+      "mean_latency_ms": 329.06
+    }
+  ]
+}
