@@ -1,0 +1,52 @@
+{
+  "run_at": "2026-12-11T07:31:35.413907+00:00",
+  "base_url": "https://rag-eval-service.onrender.com",
+  "client": "single sequential httpx client (keep-alive), New York residential network",
+  "pause_s": 1.0,
+  "first_request": {
+    "endpoint": "GET /health",
+    "status": 200,
+    "ms": 224.4
+  },
+  "errors": 0,
+  "rows": [
+    {
+      "endpoint": "GET /health",
+      "n": 50,
+      "p50_ms": 126.8,
+      "p95_ms": 219.2,
+      "p99_ms": 235.1,
+      "max_ms": 235.1
+    },
+    {
+      "endpoint": "GET /search mode=bm25",
+      "n": 30,
+      "p50_ms": 136.0,
+      "p95_ms": 244.7,
+      "p99_ms": 250.9,
+      "max_ms": 250.9,
+      "server_p50_ms": 82.9,
+      "server_p95_ms": 93.3
+    },
+    {
+      "endpoint": "GET /search mode=hybrid",
+      "n": 90,
+      "p50_ms": 1171.3,
+      "p95_ms": 1821.7,
+      "p99_ms": 4038.6,
+      "max_ms": 4038.6,
+      "server_p50_ms": 1033.6,
+      "server_p95_ms": 1737.7
+    },
+    {
+      "endpoint": "GET /search mode=vector",
+      "n": 30,
+      "p50_ms": 1152.5,
+      "p95_ms": 1674.5,
+      "p99_ms": 1846.2,
+      "max_ms": 1846.2,
+      "server_p50_ms": 1019.9,
+      "server_p95_ms": 1578.8
+    }
+  ]
+}

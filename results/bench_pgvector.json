@@ -1,0 +1,168 @@
+{
+  "meta": {
+    "run_at": "2026-12-11T08:14:22.887363+00:00",
+    "postgres": "PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu",
+    "pgvector": "1.0.0",
+    "maintenance_work_mem": "64MB",
+    "hnsw_params": "m=16, ef_construction=64 (pgvector defaults)",
+    "n_queries": 200,
+    "n_qa_queries": 66,
+    "repeats": 3,
+    "query_embed_ms_p50": 12.98,
+    "query_embed_ms_p95": 21.14,
+    "embedding": "BAAI/bge-small-en-v1.5 via fastembed (qdrant ONNX export), 384-d",
+    "hardware": {
+      "host_cpu": "Intel(R) Core(TM) i5-7360U CPU @ 2.30GHz",
+      "host_cores": "2 physical / 4 logical",
+      "host_ram_gib": 8.0,
+      "host_os": "macOS 13.7.8 (x86_64)",
+      "docker_vm": "2 CPUs, 2062786560 bytes"
+    }
+  },
+  "results": [
+    {
+      "n_vectors": 1528,
+      "hnsw_build_s": 0.443,
+      "hnsw_index_mb": 3.13,
+      "planner_uses_hnsw": false,
+      "pg_exact_vs_numpy_recall": 1.0,
+      "exact_p50_ms": 2.16,
+      "exact_p95_ms": 2.95,
+      "exact_p99_ms": 4.15,
+      "hnsw": [
+        {
+          "ef_search": 10,
+          "recall_at_10": 0.849,
+          "min_query_recall": 0.0,
+          "n_samples": 600,
+          "p50_ms": 1.58,
+          "p95_ms": 2.49,
+          "p99_ms": 5.09
+        },
+        {
+          "ef_search": 40,
+          "recall_at_10": 0.975,
+          "min_query_recall": 0.4,
+          "n_samples": 600,
+          "p50_ms": 1.76,
+          "p95_ms": 2.51,
+          "p99_ms": 3.66
+        },
+        {
+          "ef_search": 80,
+          "recall_at_10": 0.9955,
+          "min_query_recall": 0.7,
+          "n_samples": 600,
+          "p50_ms": 1.93,
+          "p95_ms": 2.53,
+          "p99_ms": 3.1
+        },
+        {
+          "ef_search": 200,
+          "recall_at_10": 1.0,
+          "min_query_recall": 1.0,
+          "n_samples": 600,
+          "p50_ms": 2.43,
+          "p95_ms": 3.43,
+          "p99_ms": 5.39
+        }
+      ]
+    },
+    {
+      "n_vectors": 4000,
+      "hnsw_build_s": 1.233,
+      "hnsw_index_mb": 8.17,
+      "planner_uses_hnsw": true,
+      "pg_exact_vs_numpy_recall": 1.0,
+      "exact_p50_ms": 3.33,
+      "exact_p95_ms": 4.75,
+      "exact_p99_ms": 5.87,
+      "hnsw": [
+        {
+          "ef_search": 10,
+          "recall_at_10": 0.893,
+          "min_query_recall": 0.0,
+          "n_samples": 600,
+          "p50_ms": 1.75,
+          "p95_ms": 2.76,
+          "p99_ms": 3.67
+        },
+        {
+          "ef_search": 40,
+          "recall_at_10": 0.984,
+          "min_query_recall": 0.4,
+          "n_samples": 600,
+          "p50_ms": 1.92,
+          "p95_ms": 3.12,
+          "p99_ms": 4.61
+        },
+        {
+          "ef_search": 80,
+          "recall_at_10": 0.994,
+          "min_query_recall": 0.7,
+          "n_samples": 600,
+          "p50_ms": 2.06,
+          "p95_ms": 2.72,
+          "p99_ms": 3.44
+        },
+        {
+          "ef_search": 200,
+          "recall_at_10": 0.999,
+          "min_query_recall": 0.9,
+          "n_samples": 600,
+          "p50_ms": 2.64,
+          "p95_ms": 3.36,
+          "p99_ms": 4.32
+        }
+      ]
+    },
+    {
+      "n_vectors": 8014,
+      "hnsw_build_s": 2.002,
+      "hnsw_index_mb": 16.32,
+      "planner_uses_hnsw": true,
+      "pg_exact_vs_numpy_recall": 0.9995,
+      "exact_p50_ms": 4.76,
+      "exact_p95_ms": 5.66,
+      "exact_p99_ms": 6.35,
+      "hnsw": [
+        {
+          "ef_search": 10,
+          "recall_at_10": 0.9295,
+          "min_query_recall": 0.0,
+          "n_samples": 600,
+          "p50_ms": 1.59,
+          "p95_ms": 2.25,
+          "p99_ms": 2.69
+        },
+        {
+          "ef_search": 40,
+          "recall_at_10": 0.9945,
+          "min_query_recall": 0.6,
+          "n_samples": 600,
+          "p50_ms": 1.85,
+          "p95_ms": 2.46,
+          "p99_ms": 3.29
+        },
+        {
+          "ef_search": 80,
+          "recall_at_10": 0.9975,
+          "min_query_recall": 0.6,
+          "n_samples": 600,
+          "p50_ms": 2.16,
+          "p95_ms": 2.96,
+          "p99_ms": 4.56
+        },
+        {
+          "ef_search": 200,
+          "recall_at_10": 1.0,
+          "min_query_recall": 1.0,
+          "n_samples": 600,
+          "p50_ms": 2.86,
+          "p95_ms": 3.85,
+          "p99_ms": 4.49
+        }
+      ]
+    }
+  ]
+}

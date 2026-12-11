@@ -9,7 +9,9 @@ corpus comes first and the eCFR scale corpus after it):
   3. compute exact top-10 neighbours for every query with NumPy (embeddings are unit-norm, so
      cosine == dot product) and cross-check a sample against Postgres exact search
      (index scans disabled);
-  4. for ef_search in {40 (pgvector default), 80 (what the service uses), 200}, run every
+  4. for ef_search in {10, 40 (pgvector default), 80 (what the service uses), 200}, force the
+     HNSW index (enable_seqscan=off; at small sizes the planner otherwise picks a seq scan,
+     which is recorded as `planner_uses_hnsw`) and run every
      query `--repeats` times through the HNSW index, recording client-side wall latency
      (execute + fetch, psycopg over the Colima port-forward) and Recall@10 vs exact;
   5. time exact (sequential-scan) search in Postgres for the same queries.
@@ -29,6 +31,7 @@ import random
 import re
 import statistics
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,7 +41,9 @@ import psycopg
 from pgvector.psycopg import register_vector
 
 ROOT = Path(__file__).resolve().parents[1]
-EF_SEARCH = (40, 80, 200)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))  # allow `python scripts/bench_pgvector.py` from repo root
+EF_SEARCH = (10, 40, 80, 200)
 
 
 def percentile(values: list[float], pct: float) -> float:
@@ -116,7 +121,9 @@ def main() -> None:
         embed_ms.append((time.perf_counter() - t0) * 1000)
     Q = np.asarray(qvecs, dtype=np.float32)
 
-    conn = psycopg.connect(url, autocommit=True)
+    # prepare_threshold=None: server-side prepared statements would cache a generic plan
+    # (e.g. the seq-scan plan from the exact phase) and silently ignore later SET changes.
+    conn = psycopg.connect(url, autocommit=True, prepare_threshold=None)
     register_vector(conn)
     with conn.cursor() as cur:
         cur.execute(
@@ -156,7 +163,16 @@ def main() -> None:
                 f"EXPLAIN SELECT id FROM {table} ORDER BY embedding <=> %s LIMIT 10", (Q[0],)
             )
             plan = " ".join(r[0] for r in cur.fetchall())
+            # Force the index for the HNSW runs (small tables otherwise get a seq scan).
+            cur.execute("SET enable_seqscan = off")
+            cur.execute(
+                f"EXPLAIN SELECT id FROM {table} ORDER BY embedding <=> %s LIMIT 10", (Q[0],)
+            )
+            forced_plan = " ".join(r[0] for r in cur.fetchall())
+            cur.execute("SET enable_seqscan = on")
         uses_index = "_hnsw" in plan
+        if "_hnsw" not in forced_plan:
+            raise SystemExit(f"HNSW index not used even with enable_seqscan=off: {forced_plan}")
         sql = f"SELECT id FROM {table} ORDER BY embedding <=> %s LIMIT 10"
 
         # Exact search in Postgres (seq scan) and agreement with NumPy ground truth.
@@ -175,6 +191,7 @@ def main() -> None:
         for ef in EF_SEARCH:
             lat, rec = [], []
             with conn.cursor() as cur:
+                cur.execute("SET enable_seqscan = off")
                 cur.execute(f"SET hnsw.ef_search = {ef}")
                 for q in Q[:20]:  # warmup
                     cur.execute(sql, (q,))
@@ -247,14 +264,15 @@ def render_md(meta: dict, results: list[dict]) -> str:
         "client wall time (execute + fetch over the VM port-forward), excludes query "
         f"embedding. {meta['n_queries']} queries x {meta['repeats']} repeats per cell.",
         "",
-        "| Vectors | HNSW build (s) | Index (MB) | ef_search | Recall@10 vs exact | "
-        "p50 (ms) | p95 (ms) | p99 (ms) | Exact p50 / p95 / p99 (ms) |",
-        "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Vectors | HNSW build (s) | Index (MB) | Planner uses HNSW by default | ef_search | "
+        "Recall@10 vs exact | p50 (ms) | p95 (ms) | p99 (ms) | Exact p50 / p95 / p99 (ms) |",
+        "| ---: | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in results:
         for h in r["hnsw"]:
             lines.append(
                 f"| {r['n_vectors']:,} | {r['hnsw_build_s']} | {r['hnsw_index_mb']} | "
+                f"{'yes' if r['planner_uses_hnsw'] else 'no (seq scan)'} | "
                 f"{h['ef_search']} | {h['recall_at_10']:.4f} | {h['p50_ms']} | {h['p95_ms']} | "
                 f"{h['p99_ms']} | {r['exact_p50_ms']} / {r['exact_p95_ms']} / "
                 f"{r['exact_p99_ms']} |"
