@@ -8,4 +8,6 @@ results/tmp/
 *.log
 .coverage
 *.egg-info/
-docs/
+docs/*
+!docs/EVAL.md
+corpus_scale/.xml_cache/

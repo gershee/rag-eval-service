@@ -29,7 +29,8 @@ def build_rag_prompt(query: str, chunks: Sequence[dict]) -> list[dict[str, str]]
             "content": (
                 "You are a factual NYC restaurant compliance assistant. Answer the question "
                 "using ONLY the provided excerpts and cite excerpt numbers like [1]. "
-                "If the excerpts do not contain the answer, say so clearly."
+                "If the excerpts do not contain the answer, reply exactly: "
+                '"I can\'t answer that from the provided documents."'
             ),
         },
         {

@@ -1,0 +1,54 @@
+You are working in the Python repo at the current directory (FastAPI RAG eval service). Python 3.11, venv at .venv (use .venv/bin/python, .venv/bin/pytest, .venv/bin/ruff). Do NOT touch any other files except the two below. Do not run git commands. Do not use network.
+
+Create TWO files:
+
+1) evals/grounded_metrics.py  -- pure-Python (stdlib only + `from app.metrics import is_chunk_relevant`) scoring for an offline grounded-generation eval.
+Line length 100, ruff-clean, type hints, module docstring, `from __future__ import annotations`.
+
+Functions (exact names/signatures):
+
+- REFUSAL_TEXT = "I can't answer that from the provided documents."
+- parse_citations(answer: str, n_contexts: int) -> tuple[list[int], list[int]]
+  Find bracket citations: "[1]", "[2, 3]", "[1][4]", "[1,2]", "[3-4]" is NOT required (treat hyphen ranges as the two endpoints). Return (valid, invalid): valid = sorted unique ints with 1 <= i <= n_contexts; invalid = sorted unique ints outside that range. Ignore bracket contents that are not integers/comma lists (e.g. "[a]", "[§81.09]").
+- is_refusal(answer: str) -> bool
+  True if the answer (case-insensitive, normalise curly apostrophes ’ to ') contains REFUSAL_TEXT's core phrase "can't answer that from the provided documents" OR "cannot answer that from the provided documents", OR if the answer is short (< 40 content tokens as defined by content_tokens) AND matches one of these regexes: r"\b(do|does) not (contain|include|provide|mention|specify)", r"\bnot (mentioned|provided|specified|stated|covered) in the (provided )?(excerpts|documents|context)", r"\bno (information|mention)\b", r"\bcan(no|')t (answer|determine)\b", r"\bi (do not|don't) know\b". Empty/whitespace answer -> True.
+- STOPWORDS: frozenset of ~120 common English stopwords (a, an, the, of, to, in, for, on, at, by, with, from, and, or, is, are, was, were, be, been, must, should, may, can, will, shall, that, this, these, those, it, its, as, if, than, then, which, who, what, when, where, how, not, no, any, all, each, such, other, more, most, also, only, per, under, must, has, have, had, do, does, ... include typical ones). Do NOT include digits.
+- content_tokens(text: str) -> list[str]
+  Lowercase; strip bracket citations like [1] or [2, 3] first; tokens = re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text); drop STOPWORDS; drop 1-char alphabetic tokens (keep 1-char digits). Light normalisation: strip a trailing "s" from alphabetic tokens longer than 3 chars (so "hands" ~ "hand", "degrees" ~ "degree").
+- split_sentences(text: str) -> list[str]
+  Split on sentence end punctuation (. ! ?) followed by whitespace+capital/digit/bullet, and on newlines; also split bullet lines ("- ", "* ", "1. "). Do not split decimals like "41.5" or "§ 81.09" or abbreviations "e.g." / "i.e." / "U.S.". Return stripped non-empty sentences that have >= 3 content tokens (shorter fragments such as "Answer:" are dropped).
+- NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+- faithfulness(answer: str, support_texts: list[str], threshold: float = 0.7) -> dict
+  Lexical-support proxy. ctx = set of content_tokens over all support_texts joined. For each sentence in split_sentences(answer): coverage = fraction of its content tokens that are in ctx; supported if coverage >= threshold. Numbers: every NUMBER_RE match in the answer (after stripping bracket citations) must appear in NUMBER_RE matches of the joined support text; collect unsupported numbers (sorted unique strings).
+  Return {"n_sentences", "n_supported", "score" (n_supported/n_sentences, or None if 0 sentences), "unsupported_numbers": list[str], "sentences": [{"text", "coverage", "supported"}]}.
+- wilson_ci(successes: int, n: int, z: float = 1.96) -> tuple[float, float]  (return (0.0, 0.0) if n == 0; values rounded to 4 dp).
+- score_item(item: dict) -> dict
+  item keys: "qid", "answerable" (bool), "answer" (str), "contexts" (list of dicts with doc_id, char_start, char_end, text — the retrieved chunks shown to the model, in prompt order; citation [i] refers to contexts[i-1]), and for answerable items "gold" = {"doc_id","char_start","char_end","evidence_text"}.
+  Compute: refused = is_refusal(answer); valid, invalid = parse_citations(answer, len(contexts));
+  gold_flags = per context, is_chunk_relevant(chunk_doc_id=..., chunk_char_start=..., chunk_char_end=..., chunk_text=..., gold_doc_id=..., gold_char_start=..., gold_char_end=..., gold_evidence=...) (all False for unanswerable);
+  gold_in_context = any(gold_flags); cited_gold = number of valid citations whose context is gold; 
+  support_texts = [contexts[i-1]["text"] for i in valid] if valid else [c["text"] for c in contexts]; uncited = not valid;
+  faith = faithfulness(answer, support_texts) unless refused (then None).
+  Return dict with qid, answerable, refused, n_citations=len(valid), invalid_citations=invalid, cited_gold, gold_in_context, uncited, faithfulness (score or None), n_sentences, n_supported, unsupported_numbers.
+- aggregate(scored: list[dict]) -> dict
+  ans = answerable items, una = unanswerable items.
+  answered = [s for s in ans if not s["refused"]].
+  Metrics (round floats to 4 dp; for each proportion also give a Wilson CI as "<name>_ci"):
+   n_total, n_answerable, n_unanswerable;
+   refusal_recall = correct refusals on una / len(una)   (unanswerable questions the model declined);
+   false_refusal_rate = refusals among ans / len(ans);
+   refusal_accuracy = (correct refusals on una + non-refusals on ans) / n_total;
+   gold_in_context_rate = fraction of ans with gold_in_context (retrieval recall at the generation k);
+   citation_rate = fraction of answered with n_citations >= 1;
+   citation_precision = sum(cited_gold) / sum(n_citations) over answered (micro; None if no citations) — CI over those counts;
+   citation_recall = fraction of answered with cited_gold >= 1;
+   citation_recall_given_gold = same but only over answered items with gold_in_context (None if none) ;
+   invalid_citation_count = total invalid citations over all items;
+   faithfulness_mean = mean faithfulness over answered items with a non-None score (None if none);
+   faithful_answer_rate = fraction of those answered items with faithfulness == 1.0 and no unsupported numbers;
+   sentence_support_rate = sum(n_supported)/sum(n_sentences) over answered (micro) with CI;
+   number_support_rate = fraction of answered items with no unsupported_numbers.
+
+2) tests/test_grounded_metrics.py  -- pytest unit tests (no DB, no network) covering: parse_citations (single, list, repeated, out-of-range, ignores [§81.09]); is_refusal (canonical text, curly apostrophe, "The excerpts do not contain..." short answer -> True, a long substantive answer that mentions "does not include" -> False, empty -> True); content_tokens (stopwords, plural strip, citation stripping, decimals kept); split_sentences (keeps "41.5 degrees" intact, splits bullets); faithfulness (fully supported -> 1.0, invented sentence lowers score, unsupported number reported); score_item + aggregate on a tiny hand-built set of 3 items (one answerable correct+cited gold, one answerable cited wrong chunk, one unanswerable refused) with exact expected values for refusal_accuracy, citation_precision, citation_recall, refusal_recall.
+
+When done, run: .venv/bin/ruff check evals/grounded_metrics.py tests/test_grounded_metrics.py && .venv/bin/ruff format evals/grounded_metrics.py tests/test_grounded_metrics.py && .venv/bin/pytest tests/test_grounded_metrics.py -q  and fix until green. Print the final pytest summary line.

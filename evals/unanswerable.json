@@ -1,0 +1,22 @@
+[
+  {"question": "What is the sales tax rate charged on restaurant meals in New York City?", "absent_terms": ["sales tax"]},
+  {"question": "How many parking spaces must a new restaurant provide under the NYC Zoning Resolution?", "absent_terms": ["parking space", "zoning resolution"]},
+  {"question": "What is the maximum size of a storefront sign allowed for a restaurant in Manhattan?", "absent_terms": ["storefront sign", "sign permit"]},
+  {"question": "What is the maximum occupancy rule for a restaurant dining room under the NYC Fire Code?", "absent_terms": ["fire code", "place of assembly"]},
+  {"question": "How many hours per week can a line cook work before federal overtime pay is required?", "absent_terms": ["overtime"]},
+  {"question": "What noise level in decibels is allowed for restaurant music under the NYC Noise Code?", "absent_terms": ["noise code", "decibel", "decibels"]},
+  {"question": "What is the fee to register a restaurant's business name (DBA) with the NY County Clerk?", "absent_terms": ["county clerk", "assumed name", "doing business as"]},
+  {"question": "How many days does a NYC restaurant have to respond to a Fair Workweek scheduling complaint?", "absent_terms": ["fair workweek", "predictable scheduling"]},
+  {"question": "What credit card surcharge percentage are NYC restaurants allowed to add to a bill?", "absent_terms": ["credit card", "surcharge"]},
+  {"question": "What is the average rent per square foot for restaurant space in SoHo?", "absent_terms": ["soho", "rent per square"]},
+  {"question": "How many Michelin-starred restaurants are there in New York City?", "absent_terms": ["michelin"]},
+  {"question": "What is the New York State corporate income tax rate for a restaurant C corporation?", "absent_terms": ["income tax", "c corporation"]},
+  {"question": "What coverage must a New York restaurant carry for workers' compensation insurance?", "absent_terms": ["workers' compensation", "workers compensation"]},
+  {"question": "How long must a restaurant keep payroll records under the New York Labor Law?", "absent_terms": ["payroll", "labor law"]},
+  {"question": "What slope is required for an ADA-compliant restaurant entrance ramp?", "absent_terms": ["ramp", "americans with disabilities"]},
+  {"question": "Which wine certifications must a sommelier hold to work in a New York City restaurant?", "absent_terms": ["sommelier"]},
+  {"question": "What is the USPTO fee to register a trademark for a restaurant name?", "absent_terms": ["uspto", "patent and trademark office"]},
+  {"question": "What star rating on Yelp do NYC restaurants receive on average?", "absent_terms": ["yelp"]},
+  {"question": "What electricity rate per kWh does Con Edison charge commercial restaurants?", "absent_terms": ["con edison", "kwh"]},
+  {"question": "What interest rate does the SBA charge on a restaurant disaster loan?", "absent_terms": ["disaster loan", "small business administration"]}
+]
