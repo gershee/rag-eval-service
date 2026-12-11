@@ -89,8 +89,11 @@ def main() -> None:
         "base_url": BASE,
         "client": "single sequential httpx client (keep-alive), New York residential network",
         "pause_s": args.pause,
-        "first_request": {"endpoint": "GET /health", "status": first.status_code,
-                          "ms": round(first_ms, 1)},  # fmt: skip
+        "first_request": {
+            "endpoint": "GET /health",
+            "status": first.status_code,
+            "ms": round(first_ms, 1),
+        },  # fmt: skip
         "errors": errors,
         "rows": [summarize(k, v, server.get(k, [])) for k, v in sorted(samples.items())],
     }
