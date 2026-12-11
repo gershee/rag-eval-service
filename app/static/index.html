@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- Metrics copied from committed results files: results/eval_results.md (local Docker run 2026-12-04T12:18:56Z), results/eval_results_cloud.md (this Render instance, 2026-12-04T13:25:16Z), results/loadtest_results.md (k6, local, 2026-12-04T12:21:13Z), host in results/machine.md. tests/test_front_door.py checks every data-metric value against those files. -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rag-eval-service - hybrid RAG retrieval with a measured eval</title>
+  <meta name="description" content="Hybrid search over 33 public NYC health-department restaurant-regulation documents using pgvector, Postgres full-text search, and reciprocal rank fusion, scored against a 66-question eval set.">
+  <meta name="theme-color" content="#0b0c0e">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/landing.css">
+  <script src="/static/landing.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <span class="brand">rag-eval-service</span>
+      <nav class="header-links" aria-label="Primary">
+        <a href="/docs">API docs</a>
+        <a href="https://github.com/gershee/rag-eval-service">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow">Live demo · FastAPI + Postgres/pgvector</p>
+      <h1>Hybrid search over NYC restaurant regulations, with a measured eval.</h1>
+      <p class="lede">A retrieval service over 33 public NYC health-department documents: vector search (pgvector), Postgres full-text search, and a hybrid of both (reciprocal rank fusion), scored against a 66-question eval set.</p>
+      <p class="notice">Heads up: this runs on a free tier. If nobody has used it for 15 minutes, the first request can take ~30 s (free-tier cold start). After that, hybrid searches take about 1-2 s on this small instance.</p>
+    </section>
+
+    <section class="section" aria-labelledby="try-heading">
+      <h2 id="try-heading">Try a query</h2>
+      <div class="panel">
+        <form id="search-form" class="search-form">
+          <div class="search-input-row">
+            <input
+              id="q"
+              name="q"
+              type="text"
+              required
+              maxlength="2000"
+              placeholder="e.g. what temperature must cold food be held at?"
+              aria-label="Search NYC restaurant regulations"
+            >
+            <button id="submit-btn" type="submit" class="btn-primary">Search</button>
+          </div>
+          <div class="controls-row">
+            <label class="field">
+              <span class="field-label">Mode</span>
+              <select id="mode" name="mode">
+                <option value="hybrid" selected>hybrid</option>
+                <option value="vector">vector</option>
+                <option value="bm25">full-text (bm25)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Chunks</span>
+              <select id="strategy" name="strategy">
+                <option value="structure" selected>structure-aware chunks</option>
+                <option value="fixed">fixed-size chunks</option>
+              </select>
+            </label>
+          </div>
+        </form>
+
+        <div class="examples" aria-label="Example queries">
+          <span class="examples-label">Examples</span>
+          <div class="example-list">
+            <button type="button" class="example" data-q="What temperature must cold food be held at?">What temperature must cold food be held at?</button>
+            <button type="button" class="example" data-q="How deep should pans be when cooling hot food?">How deep should pans be when cooling hot food?</button>
+            <button type="button" class="example" data-q="Can restaurants use oils with artificial trans fat?">Can restaurants use oils with artificial trans fat?</button>
+          </div>
+        </div>
+
+        <p class="small-print">Retrieval only: this calls GET /search and shows the top 5 chunks with their scores. Answer generation (POST /ask) is switched off on this public instance.</p>
+      </div>
+
+      <p id="status" class="status-line" role="status" aria-live="polite"></p>
+      <ol id="results" class="results-list"></ol>
+    </section>
+
+    <section class="section" aria-labelledby="metrics-heading">
+      <h2 id="metrics-heading">Measured, not claimed</h2>
+
+      <div class="stat-grid">
+        <article class="stat-card">
+          <p class="stat-value"><span data-metric="eval_results.md|structure|hybrid|Recall@10">0.8485</span></p>
+          <p class="stat-label">Recall@10, hybrid search on structure-aware chunks (66 questions, 33 docs; local run)</p>
+        </article>
+        <article class="stat-card">
+          <p class="stat-value"><span data-metric="eval_results_cloud.md|structure|hybrid|Recall@10">0.8485</span></p>
+          <p class="stat-label">Same eval re-run against this live instance: Recall@10 unchanged</p>
+        </article>
+        <article class="stat-card">
+          <p class="stat-value"><span data-metric="loadtest_results.md|1|p50 (ms)">101.44</span> ms</p>
+          <p class="stat-label">p50 /search latency, hybrid, k=10, at 1 virtual user (k6 load test on a local 2-core Intel i5 laptop, Docker); p95 <span data-metric="loadtest_results.md|1|p95 (ms)">288.63</span> ms</p>
+        </article>
+      </div>
+
+      <div class="table-wrap">
+        <table class="metrics-table">
+          <caption>All six configs, local run (results/eval_results.md, 2026-12-04)</caption>
+          <thead>
+            <tr>
+              <th scope="col">Chunks</th>
+              <th scope="col">Mode</th>
+              <th scope="col" class="num">Recall@5</th>
+              <th scope="col" class="num">Recall@10</th>
+              <th scope="col" class="num">nDCG@10</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>fixed</td>
+              <td>vector</td>
+              <td class="num"><span data-metric="eval_results.md|fixed|vector|Recall@5">0.6212</span></td>
+              <td class="num"><span data-metric="eval_results.md|fixed|vector|Recall@10">0.8030</span></td>
+              <td class="num"><span data-metric="eval_results.md|fixed|vector|nDCG@10">0.5881</span></td>
+            </tr>
+            <tr>
+              <td>fixed</td>
+              <td>bm25</td>
+              <td class="num"><span data-metric="eval_results.md|fixed|bm25|Recall@5">0.6061</span></td>
+              <td class="num"><span data-metric="eval_results.md|fixed|bm25|Recall@10">0.7424</span></td>
+              <td class="num"><span data-metric="eval_results.md|fixed|bm25|nDCG@10">0.5419</span></td>
+            </tr>
+            <tr>
+              <td>fixed</td>
+              <td>hybrid</td>
+              <td class="num"><span data-metric="eval_results.md|fixed|hybrid|Recall@5">0.7424</span></td>
+              <td class="num"><span data-metric="eval_results.md|fixed|hybrid|Recall@10">0.8333</span></td>
+              <td class="num"><span data-metric="eval_results.md|fixed|hybrid|nDCG@10">0.6186</span></td>
+            </tr>
+            <tr>
+              <td>structure</td>
+              <td>vector</td>
+              <td class="num"><span data-metric="eval_results.md|structure|vector|Recall@5">0.7727</span></td>
+              <td class="num"><span data-metric="eval_results.md|structure|vector|Recall@10">0.8485</span></td>
+              <td class="num"><span data-metric="eval_results.md|structure|vector|nDCG@10">0.5815</span></td>
+            </tr>
+            <tr>
+              <td>structure</td>
+              <td>bm25</td>
+              <td class="num"><span data-metric="eval_results.md|structure|bm25|Recall@5">0.5152</span></td>
+              <td class="num"><span data-metric="eval_results.md|structure|bm25|Recall@10">0.6515</span></td>
+              <td class="num"><span data-metric="eval_results.md|structure|bm25|nDCG@10">0.4619</span></td>
+            </tr>
+            <tr>
+              <td>structure</td>
+              <td>hybrid</td>
+              <td class="num"><span data-metric="eval_results.md|structure|hybrid|Recall@5">0.6515</span></td>
+              <td class="num"><span data-metric="eval_results.md|structure|hybrid|Recall@10">0.8485</span></td>
+              <td class="num"><span data-metric="eval_results.md|structure|hybrid|nDCG@10">0.5474</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="honest-note">On this free instance, embedding the query takes most of the time: mean server-side latency in the live eval was <span data-metric="eval_results_cloud.md|structure|hybrid|Mean Latency (ms)">1173.89</span> ms for hybrid and <span data-metric="eval_results_cloud.md|structure|bm25|Mean Latency (ms)">82.85</span> ms for full-text (structure chunks). Locally the same hybrid query averaged <span data-metric="eval_results.md|structure|hybrid|Mean Latency (ms)">157.43</span> ms.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <nav class="footer-links" aria-label="Footer">
+        <a href="/docs">API docs (/docs)</a>
+        <a href="https://github.com/gershee/rag-eval-service">Source on GitHub</a>
+        <a href="https://gershlabs.dev/work/rag-eval-service/">Case study on gershlabs.dev</a>
+      </nav>
+      <p class="credit">Built by Gersh - Daniel Gerstenhaber</p>
+    </div>
+  </footer>
+</body>
+</html>
