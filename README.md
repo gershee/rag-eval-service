@@ -191,7 +191,9 @@ Full method and tables: [docs/EVAL.md](docs/EVAL.md). All measured on the i5-736
 - **Grounded generation eval:** 60 questions (40 answerable with gold spans, 20 unanswerable,
   mechanically checked absent from both corpora) scoring citation precision/recall, lexical
   faithfulness and refusal accuracy, run with a local Ollama model (no paid API). Results:
-  GROUNDED_README_LINE
+  on a 30-question balanced subset, `qwen2.5:0.5b` (median 132 s/question on CPU) refused
+  0/10 unanswerable questions, scored 0.0000 citation precision/recall, and hallucinated
+  answers (e.g. a "$400" USPTO fee); `qwen2.5:1.5b` was skipped at 2-6 min/question, so `POST /ask` stays off.
 - **Live GET probe** (200 requests at 1/s, 0 errors): warm `/search` hybrid p50 1.17 s,
   p95 1.82 s; bm25 p50 0.14 s. The instance was already warm, so no new cold-start number.
 
