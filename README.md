@@ -199,6 +199,22 @@ Full method and tables: [docs/EVAL.md](docs/EVAL.md). All measured on the i5-736
 
 ---
 
+## Bring your own data (`any-data` branch)
+
+Documents can now be ingested into isolated named **collections** while keeping the existing NYC DOHMH corpus as the read-only default `demo` collection:
+
+- **Supported formats:** PDF (`pypdf`), HTML / public web page URLs (`beautifulsoup4`), Markdown, plain text, and `.docx` (stdlib `zipfile` + `xml.etree.ElementTree`, zero extra dependencies).
+- **CLI (`rag ingest`):**
+  ```bash
+  # Local DB only (refuses non-local DATABASE_URL)
+  rag ingest path/to/docs_or_file_or_url --collection my-docs
+  rag collections
+  ```
+- **API & UI (gated OFF by default):** `UPLOADS_ENABLED=false` by default so public deployments remain unchanged. When `UPLOADS_ENABLED=true`, `POST /collections/{name}/documents` (multipart file upload or JSON `{"url": "..."}` / `{"text": "..."}`), `DELETE /collections/{name}`, and a **"Try your own docs"** panel + collection selector on `/` are enabled. `GET /search` and `POST /ask` accept an optional `collection` parameter (defaulting to `demo`).
+- **Safety guards (`app/safety.py`):** 20 MB per-file limit (`MAX_UPLOAD_BYTES`), 200 files per collection (`MAX_COLLECTION_FILES`), byte-level content sniffing allowlist, and SSRF protection (blocks non-HTTP(S) schemes, `localhost`/`.local`/`.internal`, private/loopback/link-local/reserved IPs on DNS resolution and across redirects, with streaming timeouts and byte caps).
+
+---
+
 ## Local Development & Makefile Targets
 
 | Target | Action |

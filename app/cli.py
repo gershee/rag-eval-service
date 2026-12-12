@@ -8,7 +8,7 @@ import logging
 import sys
 from pathlib import Path
 
-from app.config import Settings, get_settings
+from app.config import Settings
 from app.db import create_pool, ensure_schema
 from app.embeddings import build_embedder
 from app.safety import (
@@ -108,7 +108,7 @@ def run_ingest(
     embedder=None,
 ) -> list[dict[str, object]]:
     """Ingest local files, directories, or HTTP(S) URLs into a local DB collection."""
-    cfg = settings or get_settings()
+    cfg = settings or Settings()
     col = validate_collection_name(collection)
     require_local_database_url(cfg.database_url)
 
@@ -149,7 +149,7 @@ def run_ingest(
 
 def run_list_collections(*, settings: Settings | None = None) -> list[dict[str, object]]:
     """List collections and document/chunk counts in the local database."""
-    cfg = settings or get_settings()
+    cfg = settings or Settings()
     require_local_database_url(cfg.database_url)
     ensure_schema(cfg.database_url)
     pool = create_pool(cfg.database_url, min_size=1, max_size=2)

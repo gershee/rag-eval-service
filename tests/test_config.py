@@ -17,6 +17,10 @@ def test_settings_defaults_and_empty_corpus_limit(monkeypatch: pytest.MonkeyPatc
     assert settings.rrf_k == 60
     assert settings.corpus_limit is None
     assert settings.uvicorn_workers == 1
+    assert settings.default_collection == "demo"
+    assert settings.uploads_enabled is False
+    assert settings.max_upload_bytes == 20 * 1024 * 1024
+    assert settings.max_collection_files == 200
 
 
 def test_settings_env_overrides_and_secret_masking(monkeypatch: pytest.MonkeyPatch) -> None:
