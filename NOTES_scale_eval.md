@@ -1,7 +1,8 @@
 # NOTES: scale-eval branch
 
-Status: IN PROGRESS (all benchmarks done; grounded eval with local qwen2.5:0.5b generating,
-~2 min/question on this CPU; mock harness run done)
+Status: DONE (all benchmarks, grounded eval on 30-question balanced subset with qwen2.5:0.5b,
+docs/EVAL.md, README.md, ruff, and unit tests complete; qwen2.5:1.5b skipped at 2-6 min/question
+on CPU; POST /ask stays off after 0.5b refused 0/10 unanswerables and scored 0.0 citation precision)
 
 Branch: `scale-eval`, cut from `front-door` (itself unmerged). Local commits only, nothing
 pushed or deployed. Full method + tables: `docs/EVAL.md`.
@@ -28,7 +29,10 @@ pgvector 1.0.0 in Colima (2 vCPU / 2 GiB); fastembed ONNX bge-small on host.
    absent from both corpora by whole-word term search; 14 first drafts failed that check).
    Metrics: citation precision/recall, lexical faithfulness (70% content-token support +
    numbers), refusal accuracy, Wilson CIs. Mock extractive baseline (harness check, not a
-   model): results/grounded_eval_mock.md. Ollama result: see below when done.
+   model): results/grounded_eval_mock.md (60q) and results/grounded_eval_mock_subset30.md (30q).
+   Ollama `qwen2.5:0.5b` (30q subset, median 132.49 s/q; `qwen2.5:1.5b` skipped at 2-6 min/q):
+   refused 0/10 unanswerable questions, citation precision/recall 0.0000, invented answers
+   (e.g. a "$400" USPTO fee) -> `/ask` stays off (`results/grounded_eval_ollama-qwen2.5-0.5b.md`).
 5. Live GET probe (results/live_get_latency.md), 200 GETs at 1/s, 0 errors: instance already
    warm (first request 224 ms) so NO cold start measured; hybrid p50/p95 1171/1822 ms, bm25
    136/245 ms, /health 127/219 ms.
