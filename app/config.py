@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     generation_model: str | None = Field(default=None)
     generation_timeout_seconds: float = Field(default=30.0, gt=0.0)
 
+    default_collection: str = Field(default="demo")
+    uploads_enabled: bool = Field(default=False)
+    max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1)
+    max_collection_files: int = Field(default=200, ge=1)
+    url_fetch_timeout_seconds: float = Field(default=15.0, gt=0.0)
+
     uvicorn_workers: int = Field(default=1, ge=1)
     log_level: str = Field(default="INFO")
 

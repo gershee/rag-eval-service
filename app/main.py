@@ -19,6 +19,7 @@ from app.config import Settings, get_settings
 from app.db import create_pool, ensure_schema
 from app.embeddings import build_embedder
 from app.generation import GenerationConfigError, GenerationDisabledError, generate_answer
+from app.safety import validate_collection_name
 from app.search import search_bm25, search_hybrid, search_vector
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ DESCRIPTION = (
 
 class SearchHit(BaseModel):
     chunk_id: int
+    collection: str = "demo"
     doc_id: str
     strategy: str
     ordinal: int
@@ -55,6 +57,7 @@ class SearchHit(BaseModel):
 
 class SearchResponse(BaseModel):
     query: str
+    collection: str = "demo"
     mode: Literal["vector", "bm25", "hybrid"]
     strategy: Literal["fixed", "structure"]
     k: int
@@ -64,6 +67,7 @@ class SearchResponse(BaseModel):
 
 class AskRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
+    collection: str = Field(default="demo")
     k: int = Field(default=5, ge=1, le=20)
     mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
     strategy: Literal["fixed", "structure"] = "structure"
@@ -71,6 +75,7 @@ class AskRequest(BaseModel):
 
 class AskResponse(BaseModel):
     query: str
+    collection: str = "demo"
     answer: str
     mode: Literal["vector", "bm25", "hybrid"]
     strategy: Literal["fixed", "structure"]
@@ -83,6 +88,19 @@ class HealthResponse(BaseModel):
     chunk_counts: dict[str, int]
     ingested_doc_ids: list[str]
     generation_provider: str
+    uploads_enabled: bool = False
+
+
+class CollectionSummary(BaseModel):
+    name: str
+    doc_count: int
+    chunk_counts: dict[str, int]
+
+
+class CollectionsResponse(BaseModel):
+    uploads_enabled: bool
+    default_collection: str
+    collections: list[CollectionSummary]
 
 
 def _record_metrics(app: FastAPI, mode: str, strategy: str, latency_ms: float) -> None:
@@ -92,14 +110,23 @@ def _record_metrics(app: FastAPI, mode: str, strategy: str, latency_ms: float) -
     metrics["by_mode_strategy"][f"{mode}:{strategy}"] += 1
 
 
+def _validate_collection_or_422(name: str) -> str:
+    try:
+        return validate_collection_name(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 def _run_retrieval(
     *,
     request: Request,
     query: str,
+    collection: str,
     k: int,
     mode: Literal["vector", "bm25", "hybrid"],
     strategy: Literal["fixed", "structure"],
 ) -> tuple[list[dict], float]:
+    col = _validate_collection_or_422(collection)
     settings: Settings = request.app.state.settings
     pool = request.app.state.pool
     embedder = request.app.state.embedder
@@ -117,9 +144,9 @@ def _run_retrieval(
     with pool.connection() as conn:
         if mode == "vector":
             assert query_vec is not None
-            hits = search_vector(conn, query_vec, strategy=strategy, k=k)
+            hits = search_vector(conn, query_vec, strategy=strategy, k=k, collection=col)
         elif mode == "bm25":
-            hits = search_bm25(conn, query, strategy=strategy, k=k)
+            hits = search_bm25(conn, query, strategy=strategy, k=k, collection=col)
         else:
             assert query_vec is not None
             hits = search_hybrid(
@@ -130,6 +157,7 @@ def _run_retrieval(
                 k=k,
                 rrf_k=settings.rrf_k,
                 candidate_pool=settings.rrf_candidate_pool,
+                collection=col,
             )
 
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
@@ -237,12 +265,21 @@ def create_app(
         if pool is None:
             raise HTTPException(status_code=503, detail="Database pool not available")
 
+        app_settings: Settings = request.app.state.settings
+        default_col = app_settings.default_collection
         try:
             with pool.connection() as conn, conn.cursor() as cur:
                 cur.execute("SELECT 1;")
-                cur.execute("SELECT strategy, COUNT(*) FROM chunks GROUP BY strategy;")
+                cur.execute(
+                    "SELECT strategy, COUNT(*) FROM chunks "
+                    "WHERE collection = %s GROUP BY strategy;",
+                    (default_col,),
+                )
                 counts = {row[0]: int(row[1]) for row in cur.fetchall()}
-                cur.execute("SELECT doc_id FROM documents ORDER BY doc_id;")
+                cur.execute(
+                    "SELECT doc_id FROM documents WHERE collection = %s ORDER BY doc_id;",
+                    (default_col,),
+                )
                 doc_ids = [row[0] for row in cur.fetchall()]
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Database check failed: {exc}") from exc
@@ -252,26 +289,75 @@ def create_app(
             database="ok",
             chunk_counts=counts,
             ingested_doc_ids=doc_ids,
-            generation_provider=request.app.state.settings.generation_provider,
+            generation_provider=app_settings.generation_provider,
+            uploads_enabled=app_settings.uploads_enabled,
+        )
+
+    @app.get("/collections", response_model=CollectionsResponse)
+    def list_collections(request: Request) -> CollectionsResponse:
+        app_settings: Settings = request.app.state.settings
+        pool = getattr(request.app.state, "pool", None)
+        if pool is None:
+            return CollectionsResponse(
+                uploads_enabled=app_settings.uploads_enabled,
+                default_collection=app_settings.default_collection,
+                collections=[],
+            )
+
+        doc_counts: dict[str, int] = {}
+        chunk_counts: dict[str, dict[str, int]] = {}
+        with pool.connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT collection, COUNT(*) FROM documents "
+                "GROUP BY collection ORDER BY collection;"
+            )
+            for col_name, count in cur.fetchall():
+                doc_counts[str(col_name)] = int(count)
+            cur.execute(
+                "SELECT collection, strategy, COUNT(*) FROM chunks GROUP BY collection, strategy;"
+            )
+            for col_name, strat, count in cur.fetchall():
+                chunk_counts.setdefault(str(col_name), {"fixed": 0, "structure": 0})[str(strat)] = (
+                    int(count)
+                )
+
+        summaries = [
+            CollectionSummary(
+                name=col_name,
+                doc_count=doc_counts[col_name],
+                chunk_counts=chunk_counts.get(col_name, {"fixed": 0, "structure": 0}),
+            )
+            for col_name in sorted(doc_counts)
+        ]
+        return CollectionsResponse(
+            uploads_enabled=app_settings.uploads_enabled,
+            default_collection=app_settings.default_collection,
+            collections=summaries,
         )
 
     @app.get("/search", response_model=SearchResponse)
     def search(
         request: Request,
         q: str = Query(..., min_length=1, max_length=2000, description="Search query text"),
+        collection: str = Query(
+            default=cfg.default_collection, description="Collection namespace to search"
+        ),
         k: int = Query(default=cfg.default_top_k, ge=1, le=cfg.max_top_k),
         mode: Literal["vector", "bm25", "hybrid"] = Query(default=cfg.default_search_mode),
         strategy: Literal["fixed", "structure"] = Query(default=cfg.default_strategy),
     ) -> SearchResponse:
+        col = _validate_collection_or_422(collection)
         hits, latency_ms = _run_retrieval(
             request=request,
             query=q,
+            collection=col,
             k=k,
             mode=mode,
             strategy=strategy,
         )
         return SearchResponse(
             query=q,
+            collection=col,
             mode=mode,
             strategy=strategy,
             k=k,
@@ -292,9 +378,11 @@ def create_app(
                 ),
             )
 
+        col = _validate_collection_or_422(body.collection)
         hits, _ = _run_retrieval(
             request=request,
             query=body.query,
+            collection=col,
             k=body.k,
             mode=body.mode,
             strategy=body.strategy,
@@ -308,6 +396,7 @@ def create_app(
 
         return AskResponse(
             query=body.query,
+            collection=col,
             answer=answer,
             mode=body.mode,
             strategy=body.strategy,

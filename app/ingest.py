@@ -12,6 +12,7 @@ from app.config import Settings, get_settings
 from app.db import create_pool, ensure_schema
 from app.embeddings import EmbeddingModel, build_embedder
 from app.extract import extract_document_text
+from app.safety import DEFAULT_COLLECTION, validate_collection_name
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +35,11 @@ def ingest_corpus(
     corpus_dir: Path | None = None,
     limit: int | None = None,
     embedder: EmbeddingModel | None = None,
+    collection: str = DEFAULT_COLLECTION,
 ) -> dict[str, int]:
     """Ingest documents from MANIFEST.json for each requested strategy idempotently."""
     cfg = settings or get_settings()
+    col = validate_collection_name(collection)
     resolved_dir = corpus_dir or Path(cfg.corpus_dir)
     resolved_limit = limit if limit is not None else cfg.corpus_limit
     entries = load_manifest(resolved_dir, limit=resolved_limit)
@@ -59,11 +62,11 @@ def ingest_corpus(
                     cur.execute(
                         """
                         INSERT INTO documents (
-                            doc_id, title, url, format, sha256, bytes,
+                            collection, doc_id, title, url, format, sha256, bytes,
                             fetched_at, license_note, raw_text_chars
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (doc_id) DO UPDATE SET
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (collection, doc_id) DO UPDATE SET
                             title = EXCLUDED.title,
                             url = EXCLUDED.url,
                             format = EXCLUDED.format,
@@ -74,6 +77,7 @@ def ingest_corpus(
                             raw_text_chars = EXCLUDED.raw_text_chars;
                         """,
                         (
+                            col,
                             doc_id,
                             entry["title"],
                             entry["url"],
@@ -95,11 +99,13 @@ def ingest_corpus(
 
                     with conn.cursor() as cur:
                         cur.execute(
-                            "DELETE FROM chunks WHERE doc_id = %s AND strategy = %s;",
-                            (doc_id, strategy),
+                            "DELETE FROM chunks "
+                            "WHERE collection = %s AND doc_id = %s AND strategy = %s;",
+                            (col, doc_id, strategy),
                         )
                         rows = [
                             (
+                                col,
                                 doc_id,
                                 strategy,
                                 chunk.ordinal,
@@ -113,15 +119,18 @@ def ingest_corpus(
                         cur.executemany(
                             """
                             INSERT INTO chunks (
-                                doc_id, strategy, ordinal, text, char_start, char_end, embedding
+                                collection, doc_id, strategy, ordinal,
+                                text, char_start, char_end, embedding
                             )
-                            VALUES (%s, %s, %s, %s, %s, %s, %s);
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
                             """,
                             rows,
                         )
                     conn.commit()
                     counts[strategy] += len(chunks)
-                    logger.info("Ingested %s [%s]: %d chunks", doc_id, strategy, len(chunks))
+                    logger.info(
+                        "Ingested %s/%s [%s]: %d chunks", col, doc_id, strategy, len(chunks)
+                    )
     finally:
         pool.close()
 
@@ -139,6 +148,7 @@ def main() -> None:
     )
     parser.add_argument("--corpus-dir", type=Path, default=None)
     parser.add_argument("--limit", type=int, default=None, help="Max docs to ingest.")
+    parser.add_argument("--collection", default=DEFAULT_COLLECTION, help="Target collection.")
     args = parser.parse_args()
 
     strategies = ["fixed", "structure"] if args.strategy == "all" else [args.strategy]
@@ -146,6 +156,7 @@ def main() -> None:
         strategies=strategies,
         corpus_dir=args.corpus_dir,
         limit=args.limit,
+        collection=args.collection,
     )
     logger.info("Ingestion complete: %s", counts)
 

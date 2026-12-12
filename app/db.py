@@ -13,7 +13,8 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     "CREATE EXTENSION IF NOT EXISTS vector;",
     """
     CREATE TABLE IF NOT EXISTS documents (
-        doc_id TEXT PRIMARY KEY,
+        collection TEXT NOT NULL DEFAULT 'demo',
+        doc_id TEXT NOT NULL,
         title TEXT NOT NULL,
         url TEXT NOT NULL,
         format TEXT NOT NULL,
@@ -22,13 +23,15 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         fetched_at TEXT NOT NULL,
         license_note TEXT NOT NULL,
         raw_text_chars INTEGER NOT NULL DEFAULT 0,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (collection, doc_id)
     );
     """,
     """
     CREATE TABLE IF NOT EXISTS chunks (
         id BIGSERIAL PRIMARY KEY,
-        doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+        collection TEXT NOT NULL DEFAULT 'demo',
+        doc_id TEXT NOT NULL,
         strategy TEXT NOT NULL CHECK (strategy IN ('fixed', 'structure')),
         ordinal INTEGER NOT NULL,
         text TEXT NOT NULL,
@@ -36,21 +39,60 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         char_end INTEGER NOT NULL,
         embedding vector(384) NOT NULL,
         tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED,
-        UNIQUE (doc_id, strategy, ordinal)
+        FOREIGN KEY (collection, doc_id)
+            REFERENCES documents(collection, doc_id) ON DELETE CASCADE,
+        UNIQUE (collection, doc_id, strategy, ordinal)
     );
     """,
-    "CREATE INDEX IF NOT EXISTS idx_chunks_strategy_doc ON chunks (strategy, doc_id, ordinal);",
-    "CREATE INDEX IF NOT EXISTS idx_chunks_tsv_gin ON chunks USING GIN (tsv);",
-    # Partial HNSW indexes per strategy prevent post-filtering recall loss.
+    "ALTER TABLE documents ADD COLUMN IF NOT EXISTS collection TEXT NOT NULL DEFAULT 'demo';",
+    "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS collection TEXT NOT NULL DEFAULT 'demo';",
     """
-    CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw_fixed
+    DO $$
+    DECLARE
+        has_collection_pk BOOLEAN;
+    BEGIN
+        SELECT EXISTS (
+            SELECT 1
+            FROM pg_constraint c
+            JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+            WHERE c.conrelid = 'documents'::regclass
+              AND c.contype = 'p'
+              AND a.attname = 'collection'
+        ) INTO has_collection_pk;
+
+        IF NOT has_collection_pk THEN
+            ALTER TABLE chunks DROP CONSTRAINT IF EXISTS chunks_doc_id_fkey;
+            ALTER TABLE chunks DROP CONSTRAINT IF EXISTS chunks_doc_id_strategy_ordinal_key;
+            ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_pkey;
+            ALTER TABLE documents ADD PRIMARY KEY (collection, doc_id);
+            ALTER TABLE chunks
+                ADD CONSTRAINT chunks_collection_doc_id_fkey
+                FOREIGN KEY (collection, doc_id)
+                REFERENCES documents(collection, doc_id) ON DELETE CASCADE;
+            ALTER TABLE chunks
+                ADD CONSTRAINT chunks_collection_doc_id_strategy_ordinal_key
+                UNIQUE (collection, doc_id, strategy, ordinal);
+        END IF;
+    END $$;
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_documents_collection ON documents (collection, doc_id);",
+    (
+        "CREATE INDEX IF NOT EXISTS idx_chunks_collection_strategy_doc "
+        "ON chunks (collection, strategy, doc_id, ordinal);"
+    ),
+    "CREATE INDEX IF NOT EXISTS idx_chunks_tsv_gin ON chunks USING GIN (tsv);",
+    "DROP INDEX IF EXISTS idx_chunks_embedding_hnsw_fixed;",
+    "DROP INDEX IF EXISTS idx_chunks_embedding_hnsw_structure;",
+    # Partial HNSW indexes scoped to 'demo' prevent cross-collection post-filtering recall loss.
+    """
+    CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw_demo_fixed
     ON chunks USING hnsw (embedding vector_cosine_ops)
-    WHERE strategy = 'fixed';
+    WHERE strategy = 'fixed' AND collection = 'demo';
     """,
     """
-    CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw_structure
+    CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw_demo_structure
     ON chunks USING hnsw (embedding vector_cosine_ops)
-    WHERE strategy = 'structure';
+    WHERE strategy = 'structure' AND collection = 'demo';
     """,
 )
 

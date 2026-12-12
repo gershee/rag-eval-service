@@ -55,9 +55,12 @@ def query_search_api(
     strategy: str,
     mode: str,
     k: int = 10,
+    collection: str = "demo",
     timeout: float = 30.0,
 ) -> tuple[list[dict], float]:
-    params = urllib.parse.urlencode({"q": query, "k": k, "mode": mode, "strategy": strategy})
+    params = urllib.parse.urlencode(
+        {"q": query, "k": k, "mode": mode, "strategy": strategy, "collection": collection}
+    )
     url = f"{api_url.rstrip('/')}/search?{params}"
     t0 = time.perf_counter()
     with urllib.request.urlopen(url, timeout=timeout) as resp:
@@ -74,6 +77,7 @@ def evaluate_condition(
     strategy: str,
     mode: str,
     k: int = 10,
+    collection: str = "demo",
 ) -> dict[str, object]:
     recall5_scores: list[float] = []
     recall10_scores: list[float] = []
@@ -88,6 +92,7 @@ def evaluate_condition(
             strategy=strategy,
             mode=mode,
             k=k,
+            collection=collection,
         )
         latencies_ms.append(latency_ms)
 
@@ -158,6 +163,7 @@ def main() -> None:
     parser.add_argument("--out-json", type=Path, default=Path("results/eval_results.json"))
     parser.add_argument("--out-md", type=Path, default=Path("results/eval_results.md"))
     parser.add_argument("--min-recall10", type=float, default=None)
+    parser.add_argument("--collection", default="demo")
     args = parser.parse_args()
 
     limit = args.corpus_limit
@@ -184,7 +190,14 @@ def main() -> None:
     rows = []
     for strategy in STRATEGIES:
         for mode in MODES:
-            res = evaluate_condition(args.api_url, qa_records, strategy=strategy, mode=mode, k=10)
+            res = evaluate_condition(
+                args.api_url,
+                qa_records,
+                strategy=strategy,
+                mode=mode,
+                k=10,
+                collection=args.collection,
+            )
             rows.append(res)
             print(
                 f"[{strategy:9s} | {mode:6s}] "
