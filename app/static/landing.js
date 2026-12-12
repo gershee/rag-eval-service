@@ -9,9 +9,16 @@
   const qInput = document.getElementById("q");
   const modeSelect = document.getElementById("mode");
   const strategySelect = document.getElementById("strategy");
+  const collectionSelect = document.getElementById("collection");
   const submitBtn = document.getElementById("submit-btn");
   const statusEl = document.getElementById("status");
   const resultsEl = document.getElementById("results");
+  const uploadForm = document.getElementById("upload-form");
+  const uploadCollectionInput = document.getElementById("upload-collection");
+  const uploadFilesInput = document.getElementById("upload-files");
+  const uploadUrlInput = document.getElementById("upload-url");
+  const uploadBtn = document.getElementById("upload-btn");
+  const uploadStatusEl = document.getElementById("upload-status");
   let activeController = null;
 
   function safeHttpUrl(raw) {
@@ -100,6 +107,9 @@
     submitBtn.disabled = true;
     setStatus("Searching\u2026", false);
     const params = new URLSearchParams({ q: q, k: "5", mode: modeSelect.value, strategy: strategySelect.value });
+    if (collectionSelect && collectionSelect.value) {
+      params.set("collection", collectionSelect.value);
+    }
 
     try {
       const resp = await fetch("/search?" + params.toString(), {
@@ -147,7 +157,128 @@
     }
   }
 
+  function setUploadStatus(message, isError) {
+    if (!uploadStatusEl) return;
+    uploadStatusEl.textContent = message;
+    uploadStatusEl.classList.toggle("is-error", Boolean(isError));
+  }
+
+  async function loadCollections(preferredCollection) {
+    if (!collectionSelect) return;
+    try {
+      const resp = await fetch("/collections", { headers: { Accept: "application/json" } });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const list = Array.isArray(data.collections) ? data.collections : [];
+      const currentVal = preferredCollection || collectionSelect.value || data.default_collection || "demo";
+      const seen = new Set();
+      collectionSelect.replaceChildren();
+
+      const addOpt = function (value, label) {
+        if (seen.has(value)) return;
+        seen.add(value);
+        const opt = document.createElement("option");
+        opt.value = value;
+        opt.textContent = label;
+        collectionSelect.appendChild(opt);
+      };
+
+      const defaultCol = data.default_collection || "demo";
+      const defaultEntry = list.find(function (c) { return c.name === defaultCol; });
+      addOpt(
+        defaultCol,
+        defaultEntry ? defaultCol + " (" + defaultEntry.doc_count + " docs)" : defaultCol + " (NYC regulations)"
+      );
+      for (const col of list) {
+        if (col && typeof col.name === "string" && col.name !== defaultCol) {
+          addOpt(col.name, col.name + " (" + col.doc_count + " docs)");
+        }
+      }
+      if (seen.has(currentVal)) {
+        collectionSelect.value = currentVal;
+      }
+    } catch (_err) {
+      // Keep default option when DB is unavailable
+    }
+  }
+
+  async function runUpload(event) {
+    event.preventDefault();
+    if (!uploadForm || !uploadCollectionInput) return;
+
+    const col = uploadCollectionInput.value.trim();
+    if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(col)) {
+      setUploadStatus("Collection name must be lowercase letters, numbers, '-' or '_'.", true);
+      return;
+    }
+    if (col === "demo") {
+      setUploadStatus("The 'demo' collection is read-only; choose another collection name.", true);
+      return;
+    }
+
+    const files = uploadFilesInput && uploadFilesInput.files ? Array.from(uploadFilesInput.files) : [];
+    const urlVal = uploadUrlInput ? uploadUrlInput.value.trim() : "";
+    if (files.length === 0 && !urlVal) {
+      setUploadStatus("Choose at least one file or enter a public HTTP(S) URL.", true);
+      return;
+    }
+
+    uploadBtn.disabled = true;
+    setUploadStatus("Uploading and indexing\u2026", false);
+
+    try {
+      let resp;
+      const endpoint = "/collections/" + encodeURIComponent(col) + "/documents";
+      if (files.length > 0) {
+        const fd = new FormData();
+        for (const f of files) {
+          fd.append("files", f, f.name);
+        }
+        if (urlVal) fd.append("url", urlVal);
+        resp = await fetch(endpoint, { method: "POST", body: fd });
+      } else {
+        resp = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ url: urlVal }),
+        });
+      }
+
+      if (!resp.ok) {
+        let detail = "";
+        try {
+          const errBody = await resp.json();
+          if (errBody && typeof errBody.detail === "string") detail = ": " + errBody.detail;
+        } catch (_err) {}
+        setUploadStatus("Upload failed (HTTP " + resp.status + ")" + detail, true);
+        return;
+      }
+
+      const body = await resp.json();
+      const count = Array.isArray(body.ingested) ? body.ingested.length : 0;
+      const structChunks = body.total_chunks && typeof body.total_chunks.structure === "number"
+        ? body.total_chunks.structure
+        : 0;
+      setUploadStatus(
+        "Indexed " + count + " document(s) into '" + body.collection + "' (" +
+        body.total_documents + " total docs, " + structChunks + " structure chunks).",
+        false
+      );
+      if (uploadFilesInput) uploadFilesInput.value = "";
+      if (uploadUrlInput) uploadUrlInput.value = "";
+      await loadCollections(body.collection);
+    } catch (err) {
+      setUploadStatus("Upload error: " + (err && err.message ? err.message : "request failed"), true);
+    } finally {
+      uploadBtn.disabled = false;
+    }
+  }
+
   form.addEventListener("submit", runSearch);
+  if (uploadForm) {
+    uploadForm.addEventListener("submit", runUpload);
+  }
+  loadCollections();
   for (const btn of document.querySelectorAll(".example")) {
     btn.addEventListener("click", function () {
       const exampleQuery = btn.getAttribute("data-q") || "";

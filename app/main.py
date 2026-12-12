@@ -268,8 +268,65 @@ def create_app(
     }
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html; charset=utf-8")
+    def index(request: Request) -> HTMLResponse:
+        app_settings: Settings = request.app.state.settings
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        if not app_settings.uploads_enabled:
+            html = html.replace("<!-- COLLECTION_CONTROL -->", "").replace(
+                "<!-- UPLOAD_PANEL -->", ""
+            )
+            return HTMLResponse(html)
+
+        default_col = app_settings.default_collection
+        max_mb = max(1, round(app_settings.max_upload_bytes / (1024 * 1024)))
+        collection_control = (
+            '<label class="field">\n'
+            '  <span class="field-label">Collection</span>\n'
+            '  <select id="collection" name="collection">\n'
+            f'    <option value="{default_col}" selected>{default_col} (NYC regulations)</option>\n'
+            "  </select>\n"
+            "</label>"
+        )
+        upload_panel = (
+            '<section id="upload-section" class="section" aria-labelledby="upload-heading">\n'
+            '  <h2 id="upload-heading">Try your own docs</h2>\n'
+            '  <div class="panel">\n'
+            '    <form id="upload-form" class="upload-form">\n'
+            '      <div class="upload-row">\n'
+            '        <label class="field">\n'
+            '          <span class="field-label">Collection name</span>\n'
+            '          <input id="upload-collection" name="collection" type="text" required '
+            'maxlength="63" pattern="[a-z0-9][a-z0-9_-]*" value="my-docs" '
+            'placeholder="e.g. my-docs">\n'
+            "        </label>\n"
+            '        <label class="field">\n'
+            '          <span class="field-label">Files (PDF, HTML, MD, TXT, DOCX)</span>\n'
+            '          <input id="upload-files" name="files" type="file" multiple '
+            'accept=".pdf,.html,.htm,.md,.markdown,.txt,.docx">\n'
+            "        </label>\n"
+            "      </div>\n"
+            '      <div class="upload-url-row">\n'
+            '        <label class="field">\n'
+            '          <span class="field-label">Or fetch a public web page URL</span>\n'
+            '          <input id="upload-url" name="url" type="url" '
+            'placeholder="https://example.com/guide.html">\n'
+            "        </label>\n"
+            '        <button id="upload-btn" type="submit" class="btn-primary">'
+            "Upload &amp; index</button>\n"
+            "      </div>\n"
+            "    </form>\n"
+            '    <p class="small-print">'
+            f"Supports PDF, HTML/URL, Markdown, plain text, and DOCX. Limits: {max_mb} MB/file, "
+            f"{app_settings.max_collection_files} files/collection."
+            "</p>\n"
+            "  </div>\n"
+            '  <p id="upload-status" class="status-line" role="status" aria-live="polite"></p>\n'
+            "</section>"
+        )
+        html = html.replace("<!-- COLLECTION_CONTROL -->", collection_control).replace(
+            "<!-- UPLOAD_PANEL -->", upload_panel
+        )
+        return HTMLResponse(html)
 
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon() -> FileResponse:
