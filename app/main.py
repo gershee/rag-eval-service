@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections import defaultdict
@@ -18,9 +19,23 @@ from starlette.staticfiles import StaticFiles
 from app.config import Settings, get_settings
 from app.db import create_pool, ensure_schema
 from app.embeddings import build_embedder
+from app.extract import ExtractionError
 from app.generation import GenerationConfigError, GenerationDisabledError, generate_answer
-from app.safety import validate_collection_name
+from app.safety import (
+    SizeLimitError,
+    SSRFBlockedError,
+    UnsupportedFileTypeError,
+    URLFetchError,
+    fetch_url_safely,
+    validate_collection_name,
+)
 from app.search import search_bm25, search_hybrid, search_vector
+from app.uploads import (
+    UploadedItem,
+    ingest_single_document,
+    parse_multipart_form,
+    read_request_body_limited,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +118,28 @@ class CollectionsResponse(BaseModel):
     collections: list[CollectionSummary]
 
 
+class IngestedDocumentSummary(BaseModel):
+    doc_id: str
+    title: str
+    url: str
+    format: str
+    bytes: int
+    raw_text_chars: int
+    chunks: dict[str, int]
+
+
+class UploadDocumentsResponse(BaseModel):
+    collection: str
+    ingested: list[IngestedDocumentSummary]
+    total_documents: int
+    total_chunks: dict[str, int]
+
+
+class DeleteCollectionResponse(BaseModel):
+    collection: str
+    deleted_documents: int
+
+
 def _record_metrics(app: FastAPI, mode: str, strategy: str, latency_ms: float) -> None:
     metrics = app.state.metrics
     metrics["total_search_requests"] += 1
@@ -115,6 +152,15 @@ def _validate_collection_or_422(name: str) -> str:
         return validate_collection_name(name)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _resolve_strategies(strategy: str | None) -> list[str]:
+    val = (strategy or "all").strip().lower()
+    if val == "all":
+        return ["fixed", "structure"]
+    if val in {"fixed", "structure"}:
+        return [val]
+    raise HTTPException(status_code=422, detail=f"Invalid strategy {strategy!r}.")
 
 
 def _run_retrieval(
@@ -334,6 +380,214 @@ def create_app(
             default_collection=app_settings.default_collection,
             collections=summaries,
         )
+
+    @app.post(
+        "/collections/{name}/documents", response_model=UploadDocumentsResponse, status_code=201
+    )
+    async def upload_documents(request: Request, name: str) -> UploadDocumentsResponse:
+        app_settings: Settings = request.app.state.settings
+        if not app_settings.uploads_enabled:
+            raise HTTPException(
+                status_code=403,
+                detail="Uploads are disabled (UPLOADS_ENABLED=false).",
+            )
+
+        col = _validate_collection_or_422(name)
+        if col == app_settings.default_collection:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Collection {col!r} is read-only.",
+            )
+
+        pool = getattr(request.app.state, "pool", None)
+        embedder = getattr(request.app.state, "embedder", None)
+        if pool is None or embedder is None:
+            raise HTTPException(status_code=503, detail="Database or embedder is not initialized.")
+
+        ctype = (request.headers.get("content-type") or "").lower()
+        items: list[UploadedItem] = []
+        explicit_title: str | None = None
+        strategies = ["fixed", "structure"]
+
+        try:
+            if ctype.startswith("multipart/form-data"):
+                max_body = min(
+                    app_settings.max_upload_bytes * app_settings.max_collection_files,
+                    app_settings.max_upload_bytes * 10 + 1024 * 1024,
+                )
+                body = await read_request_body_limited(request, max_body)
+                fields, items = parse_multipart_form(request.headers.get("content-type", ""), body)
+                if "title" in fields and fields["title"]:
+                    explicit_title = fields["title"][0]
+                if "strategy" in fields and fields["strategy"]:
+                    strategies = _resolve_strategies(fields["strategy"][0])
+                for raw_url in fields.get("url", []):
+                    clean_url = raw_url.strip()
+                    if clean_url:
+                        data, final_url, fetched_ctype = fetch_url_safely(
+                            clean_url,
+                            timeout_seconds=app_settings.url_fetch_timeout_seconds,
+                            max_bytes=app_settings.max_upload_bytes,
+                        )
+                        items.append(
+                            UploadedItem(
+                                filename=None,
+                                content_type=fetched_ctype,
+                                data=data,
+                                source_url=final_url,
+                            )
+                        )
+            elif ctype.startswith("application/json"):
+                body = await read_request_body_limited(request, app_settings.max_upload_bytes)
+                try:
+                    payload = json.loads(body.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise HTTPException(
+                        status_code=400, detail=f"Invalid JSON payload: {exc}"
+                    ) from exc
+
+                if not isinstance(payload, dict):
+                    raise HTTPException(status_code=422, detail="JSON body must be an object.")
+
+                if "strategy" in payload and payload["strategy"] is not None:
+                    strategies = _resolve_strategies(str(payload["strategy"]))
+                if isinstance(payload.get("title"), str):
+                    explicit_title = payload["title"]
+
+                if isinstance(payload.get("url"), str) and payload["url"].strip():
+                    data, final_url, fetched_ctype = fetch_url_safely(
+                        payload["url"].strip(),
+                        timeout_seconds=app_settings.url_fetch_timeout_seconds,
+                        max_bytes=app_settings.max_upload_bytes,
+                    )
+                    items.append(
+                        UploadedItem(
+                            filename=None,
+                            content_type=fetched_ctype,
+                            data=data,
+                            source_url=final_url,
+                        )
+                    )
+                elif isinstance(payload.get("text"), str):
+                    raw_fmt = str(payload.get("format") or "txt").strip().lower()
+                    if raw_fmt not in {"txt", "text", "md", "markdown", "html", "htm"}:
+                        raise UnsupportedFileTypeError(f"Unsupported text format: {raw_fmt!r}")
+                    text_bytes = payload["text"].encode("utf-8")
+                    ctype_map = {
+                        "txt": "text/plain",
+                        "text": "text/plain",
+                        "md": "text/markdown",
+                        "markdown": "text/markdown",
+                        "html": "text/html",
+                        "htm": "text/html",
+                    }
+                    ext_map = {
+                        "txt": "note.txt",
+                        "text": "note.txt",
+                        "md": "note.md",
+                        "markdown": "note.md",
+                        "html": "note.html",
+                        "htm": "note.html",
+                    }
+                    items.append(
+                        UploadedItem(
+                            filename=ext_map[raw_fmt],
+                            content_type=ctype_map[raw_fmt],
+                            data=text_bytes,
+                        )
+                    )
+                else:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="JSON body must provide either 'url' or 'text'.",
+                    )
+            else:
+                raise HTTPException(
+                    status_code=415,
+                    detail="Content-Type must be multipart/form-data or application/json.",
+                )
+
+            if not items:
+                raise HTTPException(status_code=422, detail="No files or URL provided.")
+            if len(items) > app_settings.max_collection_files:
+                raise SizeLimitError(
+                    f"Upload count ({len(items)}) exceeds max_collection_files "
+                    f"({app_settings.max_collection_files})."
+                )
+
+            ingested: list[IngestedDocumentSummary] = []
+            with pool.connection() as conn:
+                for item in items:
+                    summary = ingest_single_document(
+                        conn,
+                        collection=col,
+                        data=item.data,
+                        embedder=embedder,
+                        settings=app_settings,
+                        filename=item.filename,
+                        content_type=item.content_type,
+                        source_url=item.source_url,
+                        explicit_title=explicit_title if len(items) == 1 else None,
+                        strategies=strategies,
+                    )
+                    ingested.append(IngestedDocumentSummary(**summary))
+
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT COUNT(*) FROM documents WHERE collection = %s;",
+                        (col,),
+                    )
+                    total_docs = int(cur.fetchone()[0])
+                    cur.execute(
+                        "SELECT strategy, COUNT(*) FROM chunks "
+                        "WHERE collection = %s GROUP BY strategy;",
+                        (col,),
+                    )
+                    total_chunks = {row[0]: int(row[1]) for row in cur.fetchall()}
+
+            return UploadDocumentsResponse(
+                collection=col,
+                ingested=ingested,
+                total_documents=total_docs,
+                total_chunks=total_chunks,
+            )
+        except SizeLimitError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except UnsupportedFileTypeError as exc:
+            raise HTTPException(status_code=415, detail=str(exc)) from exc
+        except SSRFBlockedError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except URLFetchError as exc:
+            status_code = 504 if "timed out" in str(exc).lower() else 400
+            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+        except ExtractionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/collections/{name}", response_model=DeleteCollectionResponse)
+    def delete_collection(request: Request, name: str) -> DeleteCollectionResponse:
+        app_settings: Settings = request.app.state.settings
+        if not app_settings.uploads_enabled:
+            raise HTTPException(
+                status_code=403,
+                detail="Uploads are disabled (UPLOADS_ENABLED=false).",
+            )
+        col = _validate_collection_or_422(name)
+        if col == app_settings.default_collection:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Collection {col!r} cannot be deleted.",
+            )
+        pool = getattr(request.app.state, "pool", None)
+        if pool is None:
+            raise HTTPException(status_code=503, detail="Database pool is not initialized.")
+
+        with pool.connection() as conn, conn.cursor() as cur:
+            cur.execute("DELETE FROM documents WHERE collection = %s;", (col,))
+            deleted = cur.rowcount
+            conn.commit()
+        return DeleteCollectionResponse(collection=col, deleted_documents=int(deleted))
 
     @app.get("/search", response_model=SearchResponse)
     def search(
