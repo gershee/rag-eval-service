@@ -1,4 +1,4 @@
-Grounded-generation eval `mock` (mock extractive baseline (harness check, not a model)), scored 2026-12-11T08:34:32.377993+00:00.
+Grounded-generation eval `mock` (mock extractive baseline (harness check, not a model)), scored 2026-12-11T09:43:29.445237+00:00.
 
 60 questions (40 answerable, 20 unanswerable); retrieval: hybrid/structure, k=3, over 5,033 `structure` chunks from 58 docs. Median generation time 0.0 s/question.
 
