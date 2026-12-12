@@ -156,12 +156,54 @@ Generators:
   question-token overlap and cites it; refuses below 50% overlap). It exists to exercise the
   harness end to end and to calibrate the metrics (an extractive answer must score 1.0 on
   lexical faithfulness). It is **not a model result**.
-- `ollama`: a local Ollama model, temperature 0, seed 0, no paid API. On this CPU,
-  `qwen2.5:1.5b` took 382.6 s for one k=5 question (prompt processing ran at single-digit
-  tokens/s; a 1,057-token test prompt on `qwen2.5:0.5b` took 114.7 s), so the recorded run uses
-  `qwen2.5:0.5b` with k=3.
+- `ollama`: a local Ollama model, temperature 0, seed 0, no paid API. `qwen2.5:1.5b` was
+  skipped for the eval run because on this Mac's CPU generation takes ~2-6 min/question
+  (382.6 s for one k=5 test question, with prompt processing at single-digit tokens/s; a
+  1,057-token test prompt on `qwen2.5:0.5b` took 114.7 s). The recorded run uses
+  `qwen2.5:0.5b` (Q4) with k=3 on the 30-question balanced subset (`--every 2`: 20
+  answerable, 10 unanswerable; median 132.49 s/question).
 
-GROUNDED_TABLE
+Results (`results/grounded_eval_ollama-qwen2.5-0.5b.md`, `results/grounded_eval_mock_subset30.md`,
+`results/grounded_eval_mock.md`), retrieval `hybrid`/`structure`, k=3, over 5,033 chunks (58 docs):
+
+| Metric | `qwen2.5:0.5b` (30q subset) | `mock` (30q subset; **not a model**) | `mock` (60q full; **not a model**) |
+| --- | ---: | ---: | ---: |
+| Median gen time (s/q) | 132.49 | 0.00 | 0.00 |
+| Refusal accuracy (all) | 0.5667 (0.39-0.73) | 0.5333 (0.36-0.70) | 0.5167 (0.39-0.64) |
+| Refusal recall (unanswerable) | **0.0000** (0.00-0.28) | 0.8000 (0.49-0.94) | 0.9000 (0.70-0.97) |
+| False refusal rate (answerable) | 0.1500 (0.05-0.36) | 0.6000 (0.39-0.78) | 0.6750 (0.52-0.80) |
+| Gold passage in k contexts | 0.7500 (0.53-0.89) | 0.7500 (0.53-0.89) | 0.5750 (0.42-0.71) |
+| Answers with >= 1 valid citation | 0.2353 (0.10-0.47) | 1.0000 (0.68-1.00) | 1.0000 (0.77-1.00) |
+| Citation precision | **0.0000** (0.00-0.39) | 0.6250 (0.31-0.86) | 0.3846 (0.18-0.64) |
+| Citation recall | **0.0000** (0.00-0.18) | 0.6250 (0.31-0.86) | 0.3846 (0.18-0.64) |
+| Citation recall when gold retrieved | **0.0000** (0.00-0.24) | 0.7143 (0.36-0.92) | 0.5556 (0.27-0.81) |
+| Sentence support rate (lexical) | 0.9615 (0.81-0.99) | 1.0000 (0.68-1.00) | 1.0000 (0.77-1.00) |
+| Fully faithful answers | 0.8462 (0.58-0.96) | 1.0000 (0.68-1.00) | 1.0000 (0.77-1.00) |
+| Numbers found in cited text | 0.9412 (0.73-0.99) | 1.0000 (0.68-1.00) | 1.0000 (0.77-1.00) |
+| Mean sentence faithfulness | 0.9231 | 1.0000 | 1.0000 |
+| Out-of-range citations (total) | 0 | 0 | 0 |
+
+Reading it:
+
+- **`qwen2.5:0.5b` is not usable for grounded Q&A; `/ask` stays off.** On the 30-question
+  balanced subset it refused **0/10** unanswerable questions (refusal recall 0.0000) and
+  instead invented answers — for example stating a "$400" USPTO trademark registration fee
+  (`u017`), an "8%" NYC meal sales tax (`u001`), and a "$350 to $400 per year" Con Edison
+  electricity rate (`u019`).
+- **Citation precision and recall are both 0.0000.** Only 23.5% of answered answerable
+  questions included any `[n]` citation (`q026`, `q035`, `q042`, `q048`), and none cited the
+  gold chunk even though retrieval put the gold chunk in the top 3 for 75% of the subset.
+- **High lexical faithfulness (0.9231) does not mean the answers are trustworthy.**
+  Faithfulness is scored only on answered answerable questions (not unanswerable ones), and
+  when an answer omits citations the scorer checks against all `k` retrieved chunks — so
+  copying words from context without citing passes the lexical check while failing both
+  refusal and citation.
+- **`mock` (not a model)** calibrates the harness: it hits 1.0000 on lexical faithfulness and
+  citation validity as designed, and 0.6250 / 0.3846 citation precision on the 30q / 60q sets,
+  while rejecting 60-67.5% of answerable questions due to its simple 50% token-overlap gate.
+- **`qwen2.5:1.5b` was skipped** because 2-6 min/question on this CPU makes even a 30-question
+  run impractical locally; keeping `POST /ask` disabled (`GENERATION_PROVIDER=none`) is the
+  right call until a stronger, faster model is evaluated.
 
 ## 5. Live GET latency (Render Free + Neon Free)
 
