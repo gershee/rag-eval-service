@@ -1,7 +1,7 @@
 {
   "metadata": {
-    "timestamp_utc": "2026-12-15T00:27:18.973897+00:00",
-    "git_commit": "c85469c",
+    "timestamp_utc": "2026-12-15T00:29:16.663325+00:00",
+    "git_commit": "f156d59",
     "agent": "deterministic extractive GroundedAgent (not an LLM)",
     "embeddings": "deterministic HashEmbedder (retrieval is BM25 only)",
     "demo_corpus_chunks": {
@@ -17,20 +17,20 @@
   "audit_completeness": {
     "audited_requests_issued": 126,
     "new_audit_rows": 126,
-    "total_audit_rows_before": 287,
-    "total_audit_rows_after": 413,
+    "total_audit_rows_before": 7,
+    "total_audit_rows_after": 133,
     "request_ids_found_once": 126,
     "denied_requests_expected": 41,
     "denied_requests_recorded": 41,
     "raw_query_leaks": 0,
     "http_verify_chain": {
       "ok": true,
-      "rows": 412,
+      "rows": 132,
       "first_bad_id": null
     },
     "db_verify_chain": {
       "ok": true,
-      "rows": 413,
+      "rows": 133,
       "first_bad_id": null
     },
     "tamper_attempts": {

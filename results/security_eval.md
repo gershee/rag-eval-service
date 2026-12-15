@@ -1,7 +1,7 @@
 # Security, RBAC, Audit, PII, and Grounded Agent Evaluation
 
-- **Run timestamp (UTC):** `2026-12-15T00:27:18.973897+00:00`
-- **Git commit:** `c85469c`
+- **Run timestamp (UTC):** `2026-12-15T00:29:16.663325+00:00`
+- **Git commit:** `f156d59`
 - **Agent:** deterministic extractive GroundedAgent (not an LLM)
 - **Retrieval / Embeddings:** deterministic HashEmbedder (retrieval is BM25 only)
 - **Scope note:** Numbers are measured from this single in-process run on this machine.
@@ -23,7 +23,7 @@
 | Response `X-Request-ID` found exactly once | 126 / 126 |
 | Denied requests (401/403/404/422) recorded with exact status | 41 / 41 |
 | Raw query strings found in audit text columns | 0 |
-| Hash chain `verify_chain()` (`rows=413`) | `ok=True` |
+| Hash chain `verify_chain()` (`rows=133`) | `ok=True` |
 | `UPDATE` blocked by trigger | `True` |
 | `DELETE` blocked by trigger | `True` |
 | `TRUNCATE` blocked by trigger | `True` |
