@@ -1,0 +1,48 @@
+{"id": "pii-001", "text": "Please submit the permit application to permits@nyc.gov before Friday.", "spans": [{"entity": "email", "start": 40, "end": 55, "text": "permits@nyc.gov"}]}
+{"id": "pii-002", "text": "Contact inspector jane.doe+food@health.nyc.gov for follow-up.", "spans": [{"entity": "email", "start": 18, "end": 46, "text": "jane.doe+food@health.nyc.gov"}]}
+{"id": "pii-003", "text": "CC both manager_01@bistro-ny.com and owner@group.co.uk on the notice.", "spans": [{"entity": "email", "start": 8, "end": 32, "text": "manager_01@bistro-ny.com"}, {"entity": "email", "start": 37, "end": 54, "text": "owner@group.co.uk"}]}
+{"id": "pii-004", "text": "Reply-to: (support@kitchen-compliance.org) regarding violation #12.", "spans": [{"entity": "email", "start": 11, "end": 41, "text": "support@kitchen-compliance.org"}]}
+{"id": "pii-005", "text": "Send lab results to qa-team@sub.domain.example.io.", "spans": [{"entity": "email", "start": 20, "end": 49, "text": "qa-team@sub.domain.example.io"}]}
+{"id": "pii-006", "text": "Complaint logged from customer99@gmail.com; no further details.", "spans": [{"entity": "email", "start": 22, "end": 42, "text": "customer99@gmail.com"}]}
+{"id": "pii-007", "text": "mailto:compliance@acme-foods.net was bounced back.", "spans": [{"entity": "email", "start": 7, "end": 32, "text": "compliance@acme-foods.net"}]}
+{"id": "pii-008", "text": "Primary contact: a.b-c@restaurant.nyc, secondary: ops@restaurant.nyc.", "spans": [{"entity": "email", "start": 17, "end": 37, "text": "a.b-c@restaurant.nyc"}, {"entity": "email", "start": 50, "end": 68, "text": "ops@restaurant.nyc"}]}
+{"id": "pii-009", "text": "Call the kitchen manager at (212) 555-0187 during business hours.", "spans": [{"entity": "phone", "start": 28, "end": 42, "text": "(212) 555-0187"}]}
+{"id": "pii-010", "text": "Emergency refrigeration service: 212-555-0142 or 718.555.0199.", "spans": [{"entity": "phone", "start": 33, "end": 45, "text": "212-555-0142"}, {"entity": "phone", "start": 49, "end": 61, "text": "718.555.0199"}]}
+{"id": "pii-011", "text": "International supplier desk reachable at +44 20 7946 0958.", "spans": [{"entity": "phone", "start": 41, "end": 57, "text": "+44 20 7946 0958"}]}
+{"id": "pii-012", "text": "Reach corporate compliance at +1 212 555 0187 ext 4.", "spans": [{"entity": "phone", "start": 30, "end": 45, "text": "+1 212 555 0187"}]}
+{"id": "pii-013", "text": "Toll-free inspection helpline is 1-800-555-0199 daily.", "spans": [{"entity": "phone", "start": 33, "end": 47, "text": "1-800-555-0199"}]}
+{"id": "pii-014", "text": "Paris headquarters phone: +33 1 42 68 53 00 for imports.", "spans": [{"entity": "phone", "start": 26, "end": 43, "text": "+33 1 42 68 53 00"}]}
+{"id": "pii-015", "text": "Direct mobile (646)555-0123 and backup 917 555-0164.", "spans": [{"entity": "phone", "start": 14, "end": 27, "text": "(646)555-0123"}, {"entity": "phone", "start": 39, "end": 51, "text": "917 555-0164"}]}
+{"id": "pii-016", "text": "Vendor office line: +1 (347) 555-0177.", "spans": [{"entity": "phone", "start": 20, "end": 37, "text": "+1 (347) 555-0177"}]}
+{"id": "pii-017", "text": "Applicant SSN: 123-45-6789 verified on file.", "spans": [{"entity": "ssn", "start": 15, "end": 26, "text": "123-45-6789"}]}
+{"id": "pii-018", "text": "Taxpayer social security number 234 56 7890 submitted.", "spans": [{"entity": "ssn", "start": 32, "end": 43, "text": "234 56 7890"}]}
+{"id": "pii-019", "text": "Co-owners listed: 456-78-9012 and 567-89-0123.", "spans": [{"entity": "ssn", "start": 18, "end": 29, "text": "456-78-9012"}, {"entity": "ssn", "start": 34, "end": 45, "text": "567-89-0123"}]}
+{"id": "pii-020", "text": "Form W-9 entry (789-01-2345) must be redacted.", "spans": [{"entity": "ssn", "start": 16, "end": 27, "text": "789-01-2345"}]}
+{"id": "pii-021", "text": "Background check reference 321 65 4321 approved.", "spans": [{"entity": "ssn", "start": 27, "end": 38, "text": "321 65 4321"}]}
+{"id": "pii-022", "text": "Employee record 812-34-5678 stored in payroll folder.", "spans": [{"entity": "ssn", "start": 16, "end": 27, "text": "812-34-5678"}]}
+{"id": "pii-023", "text": "Permit fee paid with card 4111-1111-1111-1111 on Tuesday.", "spans": [{"entity": "credit_card", "start": 26, "end": 45, "text": "4111-1111-1111-1111"}]}
+{"id": "pii-024", "text": "Corporate Amex 3782 822463 10005 charged for renewal.", "spans": [{"entity": "credit_card", "start": 15, "end": 32, "text": "3782 822463 10005"}]}
+{"id": "pii-025", "text": "Account settled via 5500 0000 0000 0004 automatically.", "spans": [{"entity": "credit_card", "start": 20, "end": 39, "text": "5500 0000 0000 0004"}]}
+{"id": "pii-026", "text": "Unformatted card number 4532015112830366 appeared in ticket.", "spans": [{"entity": "credit_card", "start": 24, "end": 40, "text": "4532015112830366"}]}
+{"id": "pii-027", "text": "Backup card 6011-0009-9013-9424 was declined.", "spans": [{"entity": "credit_card", "start": 12, "end": 31, "text": "6011-0009-9013-9424"}]}
+{"id": "pii-028", "text": "Refund issued to 3714-496353-98431 for duplicate invoice.", "spans": [{"entity": "credit_card", "start": 17, "end": 34, "text": "3714-496353-98431"}]}
+{"id": "pii-029", "text": "Owner Maria (maria@deli.nyc, (212) 555-0111) provided SSN 123-45-6789.", "spans": [{"entity": "email", "start": 13, "end": 27, "text": "maria@deli.nyc"}, {"entity": "phone", "start": 29, "end": 43, "text": "(212) 555-0111"}, {"entity": "ssn", "start": 58, "end": 69, "text": "123-45-6789"}]}
+{"id": "pii-030", "text": "Billing: pay@catering.com | +1 646 555 0192 | 4111-1111-1111-1111.", "spans": [{"entity": "email", "start": 9, "end": 25, "text": "pay@catering.com"}, {"entity": "phone", "start": 28, "end": 43, "text": "+1 646 555 0192"}, {"entity": "credit_card", "start": 46, "end": 65, "text": "4111-1111-1111-1111"}]}
+{"id": "pii-031", "text": "Inspector note: SSN 234-56-7890, tel 718-555-0133, email chef@cafe.org.", "spans": [{"entity": "ssn", "start": 20, "end": 31, "text": "234-56-7890"}, {"entity": "phone", "start": 37, "end": 49, "text": "718-555-0133"}, {"entity": "email", "start": 57, "end": 70, "text": "chef@cafe.org"}]}
+{"id": "pii-032", "text": "Receipt emailed to finance@bakery.co for card 5500-0000-0000-0004; call +44 20 7946 0958.", "spans": [{"entity": "email", "start": 19, "end": 36, "text": "finance@bakery.co"}, {"entity": "credit_card", "start": 46, "end": 65, "text": "5500-0000-0000-0004"}, {"entity": "phone", "start": 72, "end": 88, "text": "+44 20 7946 0958"}]}
+{"id": "pii-033", "text": "Potentially hazardous cold food must be held at 41 degrees Fahrenheit (5 degrees Celsius) or below.", "spans": []}
+{"id": "pii-034", "text": "Reheat cooked food to 165\u00b0F or above for 15 seconds within two hours and hold at 140\u00b0F.", "spans": []}
+{"id": "pii-035", "text": "Refer to 21 CFR 117.3, 21 CFR 110.80, and 40 CFR 180.940 for federal food safety definitions.", "spans": []}
+{"id": "pii-036", "text": "NYC Health Code Section 81.09 and \u00a781.07(a)(1) govern time and temperature control.", "spans": []}
+{"id": "pii-037", "text": "Chapter 23-07 and 24 RCNY 81.12 were updated on 2025-12-01 effective January 2026.", "spans": []}
+{"id": "pii-038", "text": "Premises operating on or before December 5, 1977 (12/05/1977) are exempt from seating capacity 20 rules.", "spans": []}
+{"id": "pii-039", "text": "Restaurants with 0 to 13 points earn an A, 14 to 27 points earn a B, and 28 or more a C.", "spans": []}
+{"id": "pii-040", "text": "Not posting a grade card carries fines up to $1,000; incorrect posting triggers a $200 fine.", "spans": []}
+{"id": "pii-041", "text": "Public health hazards trigger a minimum of 7 points; critical violations start at 5 points.", "spans": []}
+{"id": "pii-042", "text": "Deliveries to 125 Worth Street, New York, NY 10013 or Brooklyn, NY 11201-2304.", "spans": []}
+{"id": "pii-043", "text": "Provide at least 540 lux (50 foot candles) on food prep surfaces; shelve food 6 inches off the floor.", "spans": []}
+{"id": "pii-044", "text": "Mount grade card within 5 feet of the entrance and 4 to 6 feet off the ground; scrub hands 20 seconds.", "spans": []}
+{"id": "pii-045", "text": "Invalid SSN placeholders 000-12-3456, 666-45-6789, 912-34-5678, 123-00-4567, and 123-45-0000 are not valid.", "spans": []}
+{"id": "pii-046", "text": "Failed checksum numbers 4111-1111-1111-1112, 5500 0000 0000 0005, and 0000-0000-0000-0000 are not cards.", "spans": []}
+{"id": "pii-047", "text": "Prefix 1-800 alone, 311 helpline, and bare batch number 98765432101234567890 are not phone numbers.", "spans": []}
+{"id": "pii-048", "text": "Keep processed fish at 38 degrees Fahrenheit (3.3 degrees Celsius) and shell eggs at 45 degrees F (7.2 C).", "spans": []}

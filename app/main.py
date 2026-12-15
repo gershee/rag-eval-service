@@ -4,23 +4,46 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
+import urllib.parse
+import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.staticfiles import StaticFiles
 
+from app.agent import GroundedAgent
+from app.audit import (
+    AuditEvent,
+    AuditStore,
+    MemoryAuditStore,
+    PostgresAuditStore,
+    parse_since,
+    query_sha256,
+)
+from app.auth import (
+    Principal,
+    TenantRegistry,
+    get_principal,
+    require_admin,
+    require_collection_read,
+    require_collection_write,
+)
 from app.config import Settings, get_settings
 from app.db import create_pool, ensure_schema
 from app.embeddings import build_embedder
 from app.extract import ExtractionError
 from app.generation import GenerationConfigError, GenerationDisabledError, generate_answer
+from app.pii import PIIScrubber, build_scrubber, install_log_scrubbing
 from app.safety import (
     SizeLimitError,
     SSRFBlockedError,
@@ -40,6 +63,10 @@ from app.uploads import (
 logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+_INGEST_PATH_RE = re.compile(r"^/collections/(.+)/documents$")
+_DELETE_COL_PATH_RE = re.compile(r"^/collections/(.+)$")
 
 DESCRIPTION = (
     "Hybrid retrieval over 33 public NYC DOHMH restaurant-regulation documents: "
@@ -95,6 +122,8 @@ class AskResponse(BaseModel):
     mode: Literal["vector", "bm25", "hybrid"]
     strategy: Literal["fixed", "structure"]
     sources: list[SearchHit]
+    refused: bool | None = None
+    citations: list[int] = Field(default_factory=list)
 
 
 class HealthResponse(BaseModel):
@@ -126,6 +155,7 @@ class IngestedDocumentSummary(BaseModel):
     bytes: int
     raw_text_chars: int
     chunks: dict[str, int]
+    pii_redactions: dict[str, int] = Field(default_factory=dict)
 
 
 class UploadDocumentsResponse(BaseModel):
@@ -161,6 +191,55 @@ def _resolve_strategies(strategy: str | None) -> list[str]:
     if val in {"fixed", "structure"}:
         return [val]
     raise HTTPException(status_code=422, detail=f"Invalid strategy {strategy!r}.")
+
+
+def _classify_audited_route(method: str, path: str) -> tuple[str | None, str | None]:
+    """Return (action, fallback_collection) if (method, path) is an audited route."""
+    m = method.upper()
+    if m == "GET" and path == "/search":
+        return "search", None
+    if m == "POST" and path == "/ask":
+        return "ask", None
+    if m == "GET" and path == "/collections":
+        return "list_collections", None
+    if m == "GET" and path in ("/audit", "/audit/verify"):
+        return "audit_read", None
+    if m == "POST":
+        match = _INGEST_PATH_RE.match(path)
+        if match:
+            return "ingest", urllib.parse.unquote(match.group(1))
+    if m == "DELETE":
+        match = _DELETE_COL_PATH_RE.match(path)
+        if match:
+            return "delete_collection", urllib.parse.unquote(match.group(1))
+    return None, None
+
+
+def _dedupe_doc_ids(hits: list[dict]) -> list[str]:
+    seen: set[str] = set()
+    doc_ids: list[str] = []
+    for hit in hits:
+        doc_id = str(hit.get("doc_id") or "")
+        if doc_id and doc_id not in seen:
+            seen.add(doc_id)
+            doc_ids.append(doc_id)
+    return doc_ids
+
+
+def _get_audit_store(app: FastAPI) -> AuditStore:
+    existing = getattr(app.state, "audit_store", None)
+    if existing is not None:
+        return existing
+    pool = getattr(app.state, "pool", None)
+    if isinstance(pool, ConnectionPool):
+        store: AuditStore = PostgresAuditStore(pool)
+        app.state.audit_store = store
+        return store
+    mem_store = getattr(app.state, "_memory_audit_store", None)
+    if mem_store is None:
+        mem_store = MemoryAuditStore()
+        app.state._memory_audit_store = mem_store
+    return mem_store
 
 
 def _run_retrieval(
@@ -218,10 +297,24 @@ def create_app(
 ) -> FastAPI:
     """Create and configure the FastAPI app."""
     cfg = settings or get_settings()
+    tenant_registry = TenantRegistry.from_settings(cfg)
+    if cfg.auth_mode == "api_key" and len(tenant_registry) == 0:
+        raise ValueError(
+            "AUTH_MODE=api_key requires at least one tenant configured via "
+            "TENANTS_JSON or TENANTS_FILE."
+        )
+
+    pii_scrubber = build_scrubber(cfg)
+    if pii_scrubber is not None and cfg.pii_scrub_logs:
+        install_log_scrubbing(pii_scrubber)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.settings = cfg
+        app.state.tenant_registry = tenant_registry
+        app.state.pii_scrubber = pii_scrubber
+        if not hasattr(app.state, "grounded_agent") or app.state.grounded_agent is None:
+            app.state.grounded_agent = GroundedAgent()
         app.state.started_at = time.time()
         app.state.metrics = {
             "total_search_requests": 0,
@@ -231,6 +324,8 @@ def create_app(
 
         if init_resources:
             logging.basicConfig(level=getattr(logging, cfg.log_level.upper(), logging.INFO))
+            if pii_scrubber is not None and cfg.pii_scrub_logs:
+                install_log_scrubbing(pii_scrubber)
             logger.info(
                 "Initializing DB schema, pool, and loading embedder %s",
                 cfg.embedding_model,
@@ -240,6 +335,12 @@ def create_app(
             embedder = build_embedder(cfg.embedding_model, cfg.embedding_backend)
             app.state.pool = pool
             app.state.embedder = embedder
+            if getattr(app.state, "audit_store", None) is None:
+                app.state.audit_store = (
+                    PostgresAuditStore(pool)
+                    if isinstance(pool, ConnectionPool)
+                    else MemoryAuditStore()
+                )
             try:
                 yield
             finally:
@@ -249,6 +350,12 @@ def create_app(
                 app.state.pool = None
             if not hasattr(app.state, "embedder"):
                 app.state.embedder = None
+            if getattr(app.state, "audit_store", None) is None:
+                app.state.audit_store = (
+                    PostgresAuditStore(app.state.pool)
+                    if isinstance(app.state.pool, ConnectionPool)
+                    else MemoryAuditStore()
+                )
             yield
 
     app = FastAPI(
@@ -260,12 +367,148 @@ def create_app(
     )
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.state.settings = cfg
+    app.state.tenant_registry = tenant_registry
+    app.state.pii_scrubber = pii_scrubber
+    app.state.grounded_agent = GroundedAgent()
+    app.state.audit_store = None
     app.state.started_at = time.time()
     app.state.metrics = {
         "total_search_requests": 0,
         "total_latency_ms": 0.0,
         "by_mode_strategy": defaultdict(int),
     }
+
+    @app.middleware("http")
+    async def audit_and_request_id_middleware(request: Request, call_next) -> Response:
+        app_settings: Settings = request.app.state.settings
+        action, path_collection = _classify_audited_route(request.method, request.url.path)
+        store = _get_audit_store(request.app)
+
+        inbound_id = (request.headers.get("x-request-id") or "").strip()
+        request_id = uuid.uuid4().hex
+        if inbound_id and _REQUEST_ID_RE.match(inbound_id):
+            already_used = False
+            if app_settings.audit_enabled and action is not None:
+                try:
+                    already_used = await run_in_threadpool(store.has_request_id, inbound_id)
+                except Exception:
+                    already_used = False
+            if not already_used:
+                request_id = inbound_id
+
+        request.state.request_id = request_id
+        audit_ctx: dict[str, Any] = {
+            "tenant_id": None,
+            "key_id": None,
+            "collection": None,
+            "query_sha256": None,
+            "raw_query": None,
+            "retrieved_doc_ids": [],
+        }
+        request.state.audit = audit_ctx
+
+        t0 = time.perf_counter()
+        unhandled_exc: Exception | None = None
+        response: Response | None = None
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+        except Exception as exc:
+            unhandled_exc = exc
+            status_code = 500
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+
+        if action is not None:
+            tenant_id = audit_ctx.get("tenant_id")
+            key_id = audit_ctx.get("key_id")
+            if tenant_id is None:
+                if app_settings.auth_mode == "off":
+                    tenant_id = "anonymous"
+                else:
+                    principal = request.app.state.tenant_registry.authenticate(request.headers)
+                    if principal is not None:
+                        tenant_id = principal.tenant_id
+                        key_id = principal.key_id
+                    else:
+                        tenant_id = "unauthenticated"
+
+            collection = audit_ctx.get("collection")
+            if collection is None:
+                if path_collection is not None:
+                    collection = path_collection
+                elif "collection" in request.query_params:
+                    collection = request.query_params.get("collection")
+                elif action == "search":
+                    collection = app_settings.default_collection
+
+            raw_query = audit_ctx.get("raw_query")
+            q_hash = audit_ctx.get("query_sha256")
+            if q_hash is None and action == "search":
+                q_param = request.query_params.get("q")
+                if q_param:
+                    raw_query = q_param
+                    q_hash = query_sha256(q_param)
+
+            query_preview: str | None = None
+            if app_settings.audit_store_query_preview and isinstance(raw_query, str) and raw_query:
+                preview_scrubber = request.app.state.pii_scrubber or PIIScrubber()
+                query_preview = preview_scrubber.scrub_text(raw_query)[:200]
+
+            event = AuditEvent(
+                request_id=request_id,
+                tenant_id=str(tenant_id),
+                key_id=str(key_id) if key_id is not None else None,
+                action=action,
+                method=request.method.upper(),
+                path=request.url.path,
+                collection=str(collection) if collection is not None else None,
+                query_sha256=str(q_hash) if q_hash is not None else None,
+                query_preview=query_preview,
+                retrieved_doc_ids=tuple(audit_ctx.get("retrieved_doc_ids") or ()),
+                latency_ms=latency_ms,
+                status=status_code,
+            )
+
+            if app_settings.audit_enabled:
+                try:
+                    await run_in_threadpool(store.append, event)
+                except Exception as audit_exc:
+                    err_scrubber = request.app.state.pii_scrubber or PIIScrubber()
+                    logger.error(
+                        "Audit append failed for request_id=%s: %s",
+                        request_id,
+                        err_scrubber.scrub_text(str(audit_exc)),
+                    )
+                    if app_settings.audit_fail_closed:
+                        return JSONResponse(
+                            status_code=503,
+                            content={"detail": "Audit log unavailable; request not served."},
+                            headers={"X-Request-ID": request_id},
+                        )
+
+            logger.info(
+                "audit request_id=%s tenant=%s action=%s collection=%s status=%d latency_ms=%.3f",
+                request_id,
+                tenant_id,
+                action,
+                collection or "-",
+                status_code,
+                latency_ms,
+            )
+            if logger.isEnabledFor(logging.DEBUG) and isinstance(raw_query, str) and raw_query:
+                debug_scrubber = request.app.state.pii_scrubber or PIIScrubber()
+                logger.debug(
+                    "audit query request_id=%s query=%s",
+                    request_id,
+                    debug_scrubber.scrub_text(raw_query),
+                )
+
+        if unhandled_exc is not None:
+            raise unhandled_exc
+
+        assert response is not None
+        response.headers["X-Request-ID"] = request_id
+        return response
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     def index(request: Request) -> HTMLResponse:
@@ -397,7 +640,10 @@ def create_app(
         )
 
     @app.get("/collections", response_model=CollectionsResponse)
-    def list_collections(request: Request) -> CollectionsResponse:
+    def list_collections(
+        request: Request,
+        principal: Principal = Depends(get_principal),
+    ) -> CollectionsResponse:
         app_settings: Settings = request.app.state.settings
         pool = getattr(request.app.state, "pool", None)
         if pool is None:
@@ -431,6 +677,7 @@ def create_app(
                 chunk_counts=chunk_counts.get(col_name, {"fixed": 0, "structure": 0}),
             )
             for col_name in sorted(doc_counts)
+            if principal.can_read(col_name)
         ]
         return CollectionsResponse(
             uploads_enabled=app_settings.uploads_enabled,
@@ -441,7 +688,11 @@ def create_app(
     @app.post(
         "/collections/{name}/documents", response_model=UploadDocumentsResponse, status_code=201
     )
-    async def upload_documents(request: Request, name: str) -> UploadDocumentsResponse:
+    async def upload_documents(
+        request: Request,
+        name: str,
+        principal: Principal = Depends(get_principal),
+    ) -> UploadDocumentsResponse:
         app_settings: Settings = request.app.state.settings
         if not app_settings.uploads_enabled:
             raise HTTPException(
@@ -450,7 +701,10 @@ def create_app(
             )
 
         col = _validate_collection_or_422(name)
-        if col == app_settings.default_collection:
+        request.state.audit["collection"] = col
+        if app_settings.auth_mode == "api_key":
+            require_collection_write(principal, col)
+        elif col == app_settings.default_collection:
             raise HTTPException(
                 status_code=403,
                 detail=f"Collection {col!r} is read-only.",
@@ -572,6 +826,11 @@ def create_app(
                     f"({app_settings.max_collection_files})."
                 )
 
+            ingest_scrubber = (
+                request.app.state.pii_scrubber
+                if (app_settings.pii_scrub_enabled and app_settings.pii_scrub_ingest)
+                else None
+            )
             ingested: list[IngestedDocumentSummary] = []
             with pool.connection() as conn:
                 for item in items:
@@ -586,6 +845,7 @@ def create_app(
                         source_url=item.source_url,
                         explicit_title=explicit_title if len(items) == 1 else None,
                         strategies=strategies,
+                        scrubber=ingest_scrubber,
                     )
                     ingested.append(IngestedDocumentSummary(**summary))
 
@@ -623,7 +883,11 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.delete("/collections/{name}", response_model=DeleteCollectionResponse)
-    def delete_collection(request: Request, name: str) -> DeleteCollectionResponse:
+    def delete_collection(
+        request: Request,
+        name: str,
+        principal: Principal = Depends(get_principal),
+    ) -> DeleteCollectionResponse:
         app_settings: Settings = request.app.state.settings
         if not app_settings.uploads_enabled:
             raise HTTPException(
@@ -631,7 +895,10 @@ def create_app(
                 detail="Uploads are disabled (UPLOADS_ENABLED=false).",
             )
         col = _validate_collection_or_422(name)
-        if col == app_settings.default_collection:
+        request.state.audit["collection"] = col
+        if app_settings.auth_mode == "api_key":
+            require_collection_write(principal, col)
+        elif col == app_settings.default_collection:
             raise HTTPException(
                 status_code=403,
                 detail=f"Collection {col!r} cannot be deleted.",
@@ -656,8 +923,14 @@ def create_app(
         k: int = Query(default=cfg.default_top_k, ge=1, le=cfg.max_top_k),
         mode: Literal["vector", "bm25", "hybrid"] = Query(default=cfg.default_search_mode),
         strategy: Literal["fixed", "structure"] = Query(default=cfg.default_strategy),
+        principal: Principal = Depends(get_principal),
     ) -> SearchResponse:
+        request.state.audit["raw_query"] = q
+        request.state.audit["query_sha256"] = query_sha256(q)
         col = _validate_collection_or_422(collection)
+        request.state.audit["collection"] = col
+        require_collection_read(principal, col)
+
         hits, latency_ms = _run_retrieval(
             request=request,
             query=q,
@@ -666,6 +939,7 @@ def create_app(
             mode=mode,
             strategy=strategy,
         )
+        request.state.audit["retrieved_doc_ids"] = _dedupe_doc_ids(hits)
         return SearchResponse(
             query=q,
             collection=col,
@@ -677,8 +951,18 @@ def create_app(
         )
 
     @app.post("/ask", response_model=AskResponse)
-    async def ask(request: Request, body: AskRequest) -> AskResponse:
+    async def ask(
+        request: Request,
+        body: AskRequest,
+        principal: Principal = Depends(get_principal),
+    ) -> AskResponse:
         app_settings: Settings = request.app.state.settings
+        request.state.audit["raw_query"] = body.query
+        request.state.audit["query_sha256"] = query_sha256(body.query)
+        col = _validate_collection_or_422(body.collection)
+        request.state.audit["collection"] = col
+        require_collection_read(principal, col)
+
         if app_settings.generation_provider == "none":
             raise HTTPException(
                 status_code=501,
@@ -689,7 +973,6 @@ def create_app(
                 ),
             )
 
-        col = _validate_collection_or_422(body.collection)
         hits, _ = _run_retrieval(
             request=request,
             query=body.query,
@@ -698,6 +981,22 @@ def create_app(
             mode=body.mode,
             strategy=body.strategy,
         )
+        request.state.audit["retrieved_doc_ids"] = _dedupe_doc_ids(hits)
+
+        if app_settings.generation_provider == "extractive":
+            agent: GroundedAgent = request.app.state.grounded_agent
+            result = agent.answer(body.query, hits)
+            return AskResponse(
+                query=body.query,
+                collection=col,
+                answer=result.answer,
+                mode=body.mode,
+                strategy=body.strategy,
+                sources=[SearchHit(**hit) for hit in hits],
+                refused=result.refused,
+                citations=result.citations,
+            )
+
         try:
             answer = await generate_answer(body.query, hits, app_settings)
         except GenerationDisabledError as exc:
@@ -713,6 +1012,73 @@ def create_app(
             strategy=body.strategy,
             sources=[SearchHit(**hit) for hit in hits],
         )
+
+    @app.get("/audit")
+    def read_audit(
+        request: Request,
+        tenant_id: str | None = Query(default=None),
+        collection: str | None = Query(default=None),
+        action: str | None = Query(default=None),
+        status: int | None = Query(default=None),
+        request_id: str | None = Query(default=None),
+        since: str | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        app_settings: Settings = request.app.state.settings
+        if app_settings.auth_mode == "off":
+            raise HTTPException(
+                status_code=403,
+                detail="Audit log requires AUTH_MODE=api_key.",
+            )
+        principal = get_principal(request)
+        if principal.is_admin:
+            scope_tenant = tenant_id
+            tenant_scope = tenant_id or "all"
+        else:
+            if tenant_id is not None and tenant_id != principal.tenant_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Cannot query audit records for another tenant.",
+                )
+            scope_tenant = principal.tenant_id
+            tenant_scope = principal.tenant_id
+
+        if since is not None:
+            try:
+                parse_since(since)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=422, detail=f"Invalid 'since' timestamp: {exc}"
+                ) from exc
+
+        store = _get_audit_store(request.app)
+        records = store.query(
+            tenant_id=scope_tenant,
+            collection=collection,
+            action=action,
+            status=status,
+            request_id=request_id,
+            since=since,
+            limit=limit,
+        )
+        return {
+            "tenant_scope": tenant_scope,
+            "count": len(records),
+            "records": [rec.to_dict() for rec in records],
+        }
+
+    @app.get("/audit/verify")
+    def verify_audit(request: Request) -> dict[str, Any]:
+        app_settings: Settings = request.app.state.settings
+        if app_settings.auth_mode == "off":
+            raise HTTPException(
+                status_code=403,
+                detail="Audit log requires AUTH_MODE=api_key.",
+            )
+        principal = get_principal(request)
+        require_admin(principal)
+        store = _get_audit_store(request.app)
+        return store.verify_chain()
 
     @app.get("/metrics-lite")
     def metrics_lite(request: Request) -> dict[str, object]:

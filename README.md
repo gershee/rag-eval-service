@@ -215,12 +215,52 @@ Documents can now be ingested into isolated named **collections** while keeping 
 
 ---
 
+## Multi-tenant mode
+
+Off by default (`AUTH_MODE=off`), so the public demo behaves exactly as before. With
+`AUTH_MODE=api_key` and a tenant registry (`TENANTS_FILE` or `TENANTS_JSON`, example in
+[config/tenants.example.json](config/tenants.example.json)) the service adds:
+
+- API-key auth (SHA-256 hashes only in config) and per-tenant collection access with
+  `reader` / `writer` / `admin` roles. Another tenant's collection gets a 403, whether or not it
+  exists.
+- An append-only `audit_log` table in Postgres: one row per search, ask, ingest, delete,
+  collection list and audit read, including denied requests. Rows hold the query's SHA-256,
+  never the query itself. Triggers reject UPDATE, DELETE and TRUNCATE, and rows are hash-chained
+  so edits made around the triggers can be detected. `GET /audit` is scoped to the caller's
+  tenant; `GET /audit/verify` (admin) re-checks the chain.
+- Regex PII scrubbing (email, phone, SSN, card numbers, custom terms and patterns) on all
+  log output, including uvicorn access logs, and optionally on documents before chunking.
+- `GENERATION_PROVIDER=extractive`: an offline retrieve, check evidence, cite-or-refuse
+  baseline for `POST /ask`. It is not an LLM.
+
+Threat model, limits and every setting: [docs/SECURITY.md](docs/SECURITY.md).
+
+`make security-eval` runs the whole thing in-process against a local Postgres and writes
+[results/security_eval.md](results/security_eval.md). Last run on this machine:
+
+- Tenant isolation: 52/52 allow/deny decisions correct, no other tenant's content in any
+  response.
+- Audit: 126/126 requests logged exactly once (41 of them denied), no raw query text in any
+  row, hash chain verifies, UPDATE/DELETE/TRUNCATE all rejected.
+- PII: no misses or false hits on 48 labelled fixtures. These fixtures were written alongside
+  the scrubber, so read this as a regression check rather than an accuracy figure. On the
+  33-document NYC corpus it flags 38 agency phone numbers and email addresses.
+- Extractive refusal baseline on the 60-question grounded set (BM25 only, k=5): refusal
+  accuracy 0.67 (95% CI 0.54-0.77), but it wrongly refuses 45% of answerable questions.
+  Citation precision 0.35. This is a weak baseline, kept so a real model can be measured
+  against it.
+
+---
+
 ## Local Development & Makefile Targets
 
 | Target | Action |
 | --- | --- |
 | `make lint` | Run `ruff check .` and `ruff format --check .` |
 | `make test` | Run unit tests (`pytest -m "not integration" -v`) |
+| `make test-integration-local` | Run Postgres RBAC/audit integration tests via `scripts/local_pg.py` |
+| `make security-eval` | Run in-process security, audit, PII, and extractive-agent eval |
 | `make up` | Build and start `db` + `api` containers, wait for `/health` |
 | `make ingest` | Run one-shot `ingest` service for both `fixed` and `structure` |
 | `make eval` | Benchmark all 6 `(strategy, mode)` pairs via `GET /search` |

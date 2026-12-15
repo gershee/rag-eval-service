@@ -1,5 +1,6 @@
 .PHONY: up down ingest eval loadtest test lint machine update-readme all \
-	fetch-scale ingest-scale bench-pgvector grounded-set grounded-eval-mock grounded-eval-ollama
+	fetch-scale ingest-scale bench-pgvector grounded-set grounded-eval-mock grounded-eval-ollama \
+	security-eval test-integration-local
 .DEFAULT_GOAL := up
 
 fetch-scale:
@@ -54,6 +55,12 @@ loadtest:
 
 test:
 	$(PYTEST) -m "not integration" -v
+
+test-integration-local:
+	RBAC_PG_URL=$$($(PYTHON) scripts/local_pg.py start) $(PYTEST) -m integration tests/test_rbac_audit_pg.py -v
+
+security-eval:
+	$(PYTHON) -m evals.run_security_eval --database-url "$$($(PYTHON) scripts/local_pg.py start)" --out results/security_eval.json
 
 lint:
 	$(RUFF) check .

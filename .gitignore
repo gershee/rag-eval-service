@@ -10,4 +10,7 @@ results/tmp/
 *.egg-info/
 docs/*
 !docs/EVAL.md
+!docs/SECURITY.md
 corpus_scale/.xml_cache/
+.pgdata/
+.agy_spec.md

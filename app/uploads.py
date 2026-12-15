@@ -21,6 +21,7 @@ from app.extract import (
     extract_html_title,
     extract_markdown_title,
 )
+from app.pii import PIIScrubber
 from app.safety import SizeLimitError, sniff_document_format, validate_collection_name
 
 _SLUG_CLEAN_RE = re.compile(r"[^a-z0-9]+")
@@ -213,6 +214,7 @@ def ingest_single_document(
     explicit_title: str | None = None,
     strategies: list[str] | None = None,
     license_note: str = "user-uploaded",
+    scrubber: PIIScrubber | None = None,
 ) -> dict[str, object]:
     """Validate, sniff, extract, chunk, embed, and upsert one document into a collection."""
     col = validate_collection_name(collection)
@@ -226,6 +228,13 @@ def ingest_single_document(
     text = extract_document_bytes(data, fmt)
     if not text or not text.strip():
         raise ExtractionError("No readable text could be extracted from document.")
+
+    raw_text_chars = len(text)
+    pii_redactions: dict[str, int] = {}
+    if scrubber is not None:
+        scrub_result = scrubber.scrub(text)
+        text = scrub_result.text
+        pii_redactions = dict(scrub_result.counts)
 
     sha256_hex = hashlib.sha256(data).hexdigest()
     title = derive_title(
@@ -283,7 +292,7 @@ def ingest_single_document(
                 len(data),
                 fetched_at,
                 license_note,
-                len(text),
+                raw_text_chars,
             ),
         )
 
@@ -329,6 +338,7 @@ def ingest_single_document(
         "url": source_url,
         "format": fmt,
         "bytes": len(data),
-        "raw_text_chars": len(text),
+        "raw_text_chars": raw_text_chars,
         "chunks": chunk_counts,
+        "pii_redactions": pii_redactions,
     }

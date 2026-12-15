@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     structure_target_chars: int = Field(default=900, ge=1)
     structure_max_chars: int = Field(default=1400, ge=1)
 
-    generation_provider: Literal["none", "openai-compatible"] = Field(default="none")
+    generation_provider: Literal["none", "openai-compatible", "extractive"] = Field(default="none")
     generation_base_url: str | None = Field(default=None)
     generation_api_key: SecretStr | None = Field(default=None)
     generation_model: str | None = Field(default=None)
@@ -63,7 +63,22 @@ class Settings(BaseSettings):
     uvicorn_workers: int = Field(default=1, ge=1)
     log_level: str = Field(default="INFO")
 
-    @field_validator("corpus_limit", mode="before")
+    auth_mode: Literal["off", "api_key"] = Field(default="off")
+    tenants_file: str | None = Field(default=None)
+    tenants_json: str | None = Field(default=None)
+
+    audit_enabled: bool = Field(default=True)
+    audit_fail_closed: bool = Field(default=True)
+    audit_store_query_preview: bool = Field(default=False)
+
+    pii_scrub_enabled: bool = Field(default=True)
+    pii_scrub_ingest: bool = Field(default=False)
+    pii_scrub_logs: bool = Field(default=True)
+    pii_entities: str = Field(default="email,phone,ssn,credit_card")
+    pii_custom_terms: str = Field(default="")
+    pii_custom_patterns: str = Field(default="")
+
+    @field_validator("corpus_limit", "tenants_file", "tenants_json", mode="before")
     @classmethod
     def _empty_str_to_none(cls, value: object) -> object:
         if value == "" or value is None:

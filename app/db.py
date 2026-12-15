@@ -94,6 +94,53 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     ON chunks USING hnsw (embedding vector_cosine_ops)
     WHERE strategy = 'structure' AND collection = 'demo';
     """,
+    """
+    CREATE TABLE IF NOT EXISTS audit_log (
+        id BIGSERIAL PRIMARY KEY,
+        request_id TEXT NOT NULL UNIQUE,
+        tenant_id TEXT NOT NULL,
+        key_id TEXT,
+        action TEXT NOT NULL,
+        method TEXT NOT NULL,
+        path TEXT NOT NULL,
+        collection TEXT,
+        query_sha256 TEXT,
+        query_preview TEXT,
+        retrieved_doc_ids TEXT[] NOT NULL DEFAULT '{}',
+        latency_ms DOUBLE PRECISION NOT NULL,
+        status INTEGER NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        prev_hash TEXT NOT NULL,
+        row_hash TEXT NOT NULL UNIQUE
+    );
+    """,
+    (
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_tenant_created "
+        "ON audit_log (tenant_id, created_at DESC);"
+    ),
+    "CREATE INDEX IF NOT EXISTS idx_audit_log_collection ON audit_log (collection);",
+    """
+    CREATE OR REPLACE FUNCTION audit_log_block_mutation()
+    RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+    BEGIN
+        RAISE EXCEPTION 'audit_log is append-only';
+    END;
+    $$;
+    """,
+    "DROP TRIGGER IF EXISTS trg_audit_log_no_update_delete ON audit_log;",
+    """
+    CREATE TRIGGER trg_audit_log_no_update_delete
+    BEFORE UPDATE OR DELETE ON audit_log
+    FOR EACH ROW EXECUTE FUNCTION audit_log_block_mutation();
+    """,
+    "DROP TRIGGER IF EXISTS trg_audit_log_no_truncate ON audit_log;",
+    """
+    CREATE TRIGGER trg_audit_log_no_truncate
+    BEFORE TRUNCATE ON audit_log
+    FOR EACH STATEMENT EXECUTE FUNCTION audit_log_block_mutation();
+    """,
 )
 
 

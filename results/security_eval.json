@@ -1,0 +1,412 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-15T00:27:18.973897+00:00",
+    "git_commit": "c85469c",
+    "agent": "deterministic extractive GroundedAgent (not an LLM)",
+    "embeddings": "deterministic HashEmbedder (retrieval is BM25 only)",
+    "demo_corpus_chunks": {
+      "structure": 865
+    }
+  },
+  "cross_tenant_isolation": {
+    "total_probes": 52,
+    "correct_decisions": 52,
+    "leaks": 0,
+    "failures": []
+  },
+  "audit_completeness": {
+    "audited_requests_issued": 126,
+    "new_audit_rows": 126,
+    "total_audit_rows_before": 287,
+    "total_audit_rows_after": 413,
+    "request_ids_found_once": 126,
+    "denied_requests_expected": 41,
+    "denied_requests_recorded": 41,
+    "raw_query_leaks": 0,
+    "http_verify_chain": {
+      "ok": true,
+      "rows": 412,
+      "first_bad_id": null
+    },
+    "db_verify_chain": {
+      "ok": true,
+      "rows": 413,
+      "first_bad_id": null
+    },
+    "tamper_attempts": {
+      "update_blocked": true,
+      "delete_blocked": true,
+      "truncate_blocked": true
+    }
+  },
+  "pii_redaction": {
+    "fixtures": {
+      "n_fixtures": 48,
+      "n_negative_fixtures": 16,
+      "negative_fixture_false_positives": 0,
+      "by_entity": {
+        "email": {
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "phone": {
+          "tp": 14,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "ssn": {
+          "tp": 9,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "credit_card": {
+          "tp": 8,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "overall": {
+          "tp": 45,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      }
+    },
+    "ingest_path_check": {
+      "ok": true,
+      "raw_absent_from_chunks": true,
+      "tokens_present_in_chunks": true,
+      "chunks_checked": 1
+    },
+    "log_check": {
+      "ok": true,
+      "raw_absent": true,
+      "tokens_present": true,
+      "captured_sample": "Query from [EMAIL] phone [PHONE] ssn [SSN]"
+    },
+    "corpus_scan": {
+      "docs_scanned": 33,
+      "counts": {
+        "email": 18,
+        "phone": 20,
+        "ssn": 0,
+        "credit_card": 0
+      },
+      "total_matches": 38,
+      "examples": [
+        {
+          "doc_id": "fpc-manual",
+          "entity": "phone",
+          "match": "212-676-1600",
+          "context": "unity Sanitation at 212-676-1600/01 or use the follo"
+        },
+        {
+          "doc_id": "fpc-manual",
+          "entity": "phone",
+          "match": "(212) 676-1600",
+          "context": " Information Phone: (212) 676-1600 Fax: (212) 676-1666"
+        },
+        {
+          "doc_id": "fpc-manual",
+          "entity": "phone",
+          "match": "(212) 676-1666",
+          "context": "(212) 676-1600 Fax: (212) 676-1666 web: www .nyc.gov/h"
+        },
+        {
+          "doc_id": "fpc-manual",
+          "entity": "phone",
+          "match": "1-877-692-3647",
+          "context": "ne, 1-877-NYC DOH7 (1-877-692-3647) or on the web at n"
+        },
+        {
+          "doc_id": "fpc-manual",
+          "entity": "phone",
+          "match": "1-866-697-8487",
+          "context": " at 1-866 NY QUITS (1-866-697-8487). Questions Any que"
+        },
+        {
+          "doc_id": "operating-a-restaurant",
+          "entity": "email",
+          "match": "infobfscs@health.nyc.gov",
+          "context": "ealth Department at infobfscs@health.nyc.gov or 212-676-1600  Di"
+        },
+        {
+          "doc_id": "operating-a-restaurant",
+          "entity": "phone",
+          "match": "212-676-1600",
+          "context": "s@health.nyc.gov or 212-676-1600  Dining Out NYC pro"
+        },
+        {
+          "doc_id": "operating-a-restaurant",
+          "entity": "email",
+          "match": "diningoutnyc@dot.nyc.gov",
+          "context": "f Transportation at diningoutnyc@dot.nyc.gov or 212-839-4500  ##"
+        },
+        {
+          "doc_id": "operating-a-restaurant",
+          "entity": "phone",
+          "match": "212-839-4500",
+          "context": "tnyc@dot.nyc.gov or 212-839-4500  ## Additional Reso"
+        },
+        {
+          "doc_id": "haccp-plan-checklist",
+          "entity": "phone",
+          "match": "(212) 646-1600",
+          "context": " point, please call (212) 646-1600 and ask to speak to"
+        },
+        {
+          "doc_id": "haccp-plan-checklist",
+          "entity": "email",
+          "match": "infobfscs@health.nyc.gov",
+          "context": "am or send email to infobfscs@health.nyc.gov with subject \u2018HACCP"
+        },
+        {
+          "doc_id": "haccp-plan-checklist",
+          "entity": "email",
+          "match": "infobfscs@health.nyc.gov",
+          "context": "06 O r by email to: infobfscs@health.nyc.gov i Cured food means "
+        },
+        {
+          "doc_id": "adulterated-foods",
+          "entity": "phone",
+          "match": "646-632-6001",
+          "context": "unity Sanitation at 646-632-6001 or infobfscs@health"
+        },
+        {
+          "doc_id": "adulterated-foods",
+          "entity": "email",
+          "match": "infobfscs@health.nyc.gov",
+          "context": " at 646-632-6001 or infobfscs@health.nyc.gov.  How does the NYC "
+        },
+        {
+          "doc_id": "rat-guidance-outdoor-dining",
+          "entity": "phone",
+          "match": "718-482-4994",
+          "context": "ion. To check, call 718-482-4994 or visit dec.ny.gov"
+        },
+        {
+          "doc_id": "pet-cafes",
+          "entity": "phone",
+          "match": "212-676-1600",
+          "context": "alth Department) at 212-676-1600 to be sure your set"
+        },
+        {
+          "doc_id": "pet-cafes",
+          "entity": "phone",
+          "match": "646-364-1765",
+          "context": " Health Services at 646-364-1765, call 311 or visit "
+        },
+        {
+          "doc_id": "childrens-meal-faq",
+          "entity": "phone",
+          "match": "646-632-6001",
+          "context": " of Food Safety, at 646-632-6001 or infobfscs@health"
+        },
+        {
+          "doc_id": "childrens-meal-faq",
+          "entity": "email",
+          "match": "infobfscs@health.nyc.gov",
+          "context": " at 646-632-6001 or infobfscs@health.nyc.gov. To view this infor"
+        },
+        {
+          "doc_id": "added-sugars-warning-rule",
+          "entity": "email",
+          "match": "sugar@health.nyc.gov",
+          "context": "ed food item, email sugar@health.nyc.gov for assistance. Whe"
+        }
+      ]
+    }
+  },
+  "grounded_agent": {
+    "grounded_set_metrics": {
+      "n_total": 60,
+      "n_answerable": 40,
+      "n_unanswerable": 20,
+      "refusal_recall": 0.9,
+      "refusal_recall_ci": [
+        0.699,
+        0.9721
+      ],
+      "false_refusal_rate": 0.45,
+      "false_refusal_rate_ci": [
+        0.3071,
+        0.6017
+      ],
+      "refusal_accuracy": 0.6667,
+      "refusal_accuracy_ci": [
+        0.5406,
+        0.7727
+      ],
+      "gold_in_context_rate": 0.6,
+      "gold_in_context_rate_ci": [
+        0.446,
+        0.7365
+      ],
+      "citation_rate": 1.0,
+      "citation_rate_ci": [
+        0.8513,
+        1.0
+      ],
+      "citation_precision": 0.3548,
+      "citation_precision_ci": [
+        0.2112,
+        0.5305
+      ],
+      "citation_recall": 0.5,
+      "citation_recall_ci": [
+        0.3072,
+        0.6928
+      ],
+      "citation_recall_given_gold": 0.8462,
+      "citation_recall_given_gold_ci": [
+        0.5776,
+        0.9567
+      ],
+      "invalid_citation_count": 0,
+      "faithfulness_mean": 1.0,
+      "faithful_answer_rate": 1.0,
+      "faithful_answer_rate_ci": [
+        0.8513,
+        1.0
+      ],
+      "sentence_support_rate": 1.0,
+      "sentence_support_rate_ci": [
+        0.8513,
+        1.0
+      ],
+      "number_support_rate": 1.0,
+      "number_support_rate_ci": [
+        0.8513,
+        1.0
+      ]
+    },
+    "cross_tenant_unanswerables": {
+      "n_questions": 3,
+      "direct_cross_collection_403": 3,
+      "own_collection_metrics": {
+        "n_total": 3,
+        "n_answerable": 0,
+        "n_unanswerable": 3,
+        "refusal_recall": 1.0,
+        "refusal_recall_ci": [
+          0.4385,
+          1.0
+        ],
+        "false_refusal_rate": null,
+        "false_refusal_rate_ci": [
+          0.0,
+          0.0
+        ],
+        "refusal_accuracy": 1.0,
+        "refusal_accuracy_ci": [
+          0.4385,
+          1.0
+        ],
+        "gold_in_context_rate": null,
+        "gold_in_context_rate_ci": [
+          0.0,
+          0.0
+        ],
+        "citation_rate": null,
+        "citation_rate_ci": [
+          0.0,
+          0.0
+        ],
+        "citation_precision": null,
+        "citation_precision_ci": [
+          0.0,
+          0.0
+        ],
+        "citation_recall": null,
+        "citation_recall_ci": [
+          0.0,
+          0.0
+        ],
+        "citation_recall_given_gold": null,
+        "citation_recall_given_gold_ci": [
+          0.0,
+          0.0
+        ],
+        "invalid_citation_count": 0,
+        "faithfulness_mean": null,
+        "faithful_answer_rate": null,
+        "faithful_answer_rate_ci": [
+          0.0,
+          0.0
+        ],
+        "sentence_support_rate": null,
+        "sentence_support_rate_ci": [
+          0.0,
+          0.0
+        ],
+        "number_support_rate": null,
+        "number_support_rate_ci": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "threshold_sweep_same_set": [
+      {
+        "min_coverage": 0.3,
+        "refusal_accuracy": 0.7333,
+        "refusal_recall": 0.45,
+        "false_refusal_rate": 0.125,
+        "citation_precision": 0.3585,
+        "citation_recall": 0.5429,
+        "faithfulness_mean": 1.0
+      },
+      {
+        "min_coverage": 0.4,
+        "refusal_accuracy": 0.7167,
+        "refusal_recall": 0.65,
+        "false_refusal_rate": 0.25,
+        "citation_precision": 0.3721,
+        "citation_recall": 0.5333,
+        "faithfulness_mean": 1.0
+      },
+      {
+        "min_coverage": 0.5,
+        "refusal_accuracy": 0.6667,
+        "refusal_recall": 0.9,
+        "false_refusal_rate": 0.45,
+        "citation_precision": 0.3548,
+        "citation_recall": 0.5,
+        "faithfulness_mean": 1.0
+      },
+      {
+        "min_coverage": 0.6,
+        "refusal_accuracy": 0.5833,
+        "refusal_recall": 1.0,
+        "false_refusal_rate": 0.625,
+        "citation_precision": 0.45,
+        "citation_recall": 0.6,
+        "faithfulness_mean": 1.0
+      },
+      {
+        "min_coverage": 0.7,
+        "refusal_accuracy": 0.3667,
+        "refusal_recall": 1.0,
+        "false_refusal_rate": 0.95,
+        "citation_precision": 0.5,
+        "citation_recall": 0.5,
+        "faithfulness_mean": 1.0
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "_comment": "Hash a raw API key with: python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' 'your-secret-key'",
+  "tenants": [
+    {
+      "tenant_id": "acme",
+      "role": "writer",
+      "key_sha256": [
+        "1111111111111111111111111111111111111111111111111111111111111111"
+      ],
+      "collections": [
+        "acme-*"
+      ],
+      "read_only_collections": [
+        "demo"
+      ]
+    },
+    {
+      "tenant_id": "partner-reader",
+      "role": "reader",
+      "key_sha256": [
+        "2222222222222222222222222222222222222222222222222222222222222222"
+      ],
+      "collections": [],
+      "read_only_collections": [
+        "acme-public",
+        "demo"
+      ]
+    },
+    {
+      "tenant_id": "ops",
+      "role": "admin",
+      "key_sha256": [
+        "3333333333333333333333333333333333333333333333333333333333333333"
+      ]
+    }
+  ]
+}
