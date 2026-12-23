@@ -168,3 +168,18 @@ def test_from_settings_inline_wins_over_file(tmp_path: Path) -> None:
     reg_both = TenantRegistry.from_settings(s_both)
     assert reg_both.authenticate({"X-API-Key": "inline-key"}) is not None
     assert reg_both.authenticate({"X-API-Key": "file-key"}) is None
+
+
+@pytest.mark.parametrize("order", [("acme-*", "acme-eu-*"), ("acme-eu-*", "acme-*")])
+def test_nested_glob_ownership_is_rejected(order: tuple[str, str]) -> None:
+    tenants = [
+        {
+            "tenant_id": f"t{i}",
+            "role": "writer",
+            "key_sha256": [hash_api_key(f"key-{i}")],
+            "collections": [pattern],
+        }
+        for i, pattern in enumerate(order)
+    ]
+    with pytest.raises(ValueError, match="Overlapping collection ownership"):
+        TenantRegistry.from_dict({"tenants": tenants})

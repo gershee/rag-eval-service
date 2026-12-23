@@ -391,3 +391,79 @@ def test_auth_mode_off_blocks_audit_and_keeps_search_open(monkeypatch: pytest.Mo
         assert r_audit.json()["detail"] == "Audit log requires AUTH_MODE=api_key."
         r_verify = client.get("/audit/verify")
         assert r_verify.status_code == 403
+
+
+def test_auth_mode_off_skips_audit_store_calls_and_returns_request_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.main.search_bm25", lambda *_a, **_kw: [])
+    calls: list[str] = []
+
+    class _SpyFailAuditStore:
+        def append(self, _event: AuditEvent):
+            calls.append("append")
+            raise RuntimeError("should not be called")
+
+        def has_request_id(self, _request_id: str) -> bool:
+            calls.append("has_request_id")
+            raise RuntimeError("should not be called")
+
+        def query(self, *_args, **_kwargs):
+            return []
+
+        def verify_chain(self):
+            return {"ok": True, "rows": 0, "first_bad_id": None}
+
+    settings = Settings(_env_file=None, auth_mode="off", audit_enabled=True, audit_fail_closed=True)
+    app = create_app(settings=settings, init_resources=False)
+    app.state.pool = _MockCollectionsPool(["demo"])
+    app.state.embedder = _DummyEmbedder()
+    app.state.audit_store = _SpyFailAuditStore()
+
+    with TestClient(app) as client:
+        r_cols = client.get("/collections")
+        assert r_cols.status_code == 200
+        assert r_cols.headers["x-request-id"]
+
+        r_search = client.get(
+            "/search",
+            params={"q": "cold food", "mode": "bm25"},
+            headers={"X-Request-ID": "anon-req-12345"},
+        )
+        assert r_search.status_code == 200
+        assert r_search.headers["x-request-id"] == "anon-req-12345"
+
+        r_del = client.delete("/collections/my-docs")
+        assert r_del.status_code == 403
+        assert r_del.headers["x-request-id"]
+
+    assert calls == []
+
+
+def test_audit_fields_capped_and_nul_stripped(monkeypatch: pytest.MonkeyPatch) -> None:
+    app, store = _make_rbac_app(monkeypatch)
+    acme_hdr = {"Authorization": "Bearer acme-key"}
+    long_col = "a" * 500 + "\x00" + "tail"
+    long_path_col = "b" * 1000 + "%00" + "end"
+
+    with TestClient(app) as client:
+        r1 = client.get(
+            "/search",
+            params={"q": "cold food", "collection": long_col, "mode": "bm25"},
+            headers=acme_hdr,
+        )
+        assert r1.status_code == 422
+
+        r2 = client.delete(f"/collections/{long_path_col}", headers=acme_hdr)
+        assert r2.status_code in (403, 422)
+
+    rows = store.query(tenant_id=None, limit=10)
+    assert len(rows) == 2
+    for rec in rows:
+        assert len(rec.path) <= 256
+        assert "\x00" not in rec.path
+        if rec.collection is not None:
+            assert len(rec.collection) <= 256
+            assert "\x00" not in rec.collection
+
+    assert store.verify_chain()["ok"] is True

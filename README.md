@@ -2,6 +2,12 @@
 
 A containerized FastAPI + PostgreSQL 16 (`pgvector`) retrieval, optional RAG generation, and retrieval-evaluation service built over **33 real public NYC DOHMH restaurant regulation documents** (PDF + HTML).
 
+**Status:**
+
+- Retrieval is live on the demo.
+- Answer generation is off on the demo because neither generator tested is good enough: `qwen2.5:0.5b` refused 0 of 10 unanswerable questions and never cited the right passage, and the extractive baseline wrongly refuses 45% of answerable questions.
+- Uploads and multi-tenant mode are in the code, off on the demo.
+
 ---
 
 ## Live demo
@@ -139,6 +145,16 @@ Evaluated against `http://127.0.0.1:8000` via `GET /search` (66 queries, 33 inge
 | structure | hybrid | 0.6515 | 0.8485 | 0.4533 | 0.5474 | 157.43 |
 <!-- EVAL_TABLE:END -->
 
+**Reading this table:**
+
+- `bm25` is the API's name for Postgres full-text ranking (`ts_rank_cd`). It is keyword search, not true BM25: it has no inverse document frequency term.
+- There are 66 questions, so the 95% Wilson interval on Recall@10 of 0.8485 (56 of 66) is 0.74 to 0.92.
+- The top configurations are within noise of each other at Recall@10.
+- Hybrid fusion helped `fixed` chunks at Recall@5 (49 of 66 vs 41) but hurt `structure` chunks (43 of 66 vs 51). On this set the demo default (`structure`/`hybrid`) is not the best choice for the first 5 results: `structure`/`vector` finds more.
+- Chunk sizes and RRF `k=60` were set before the eval was first run and have not been changed since, so they were not tuned on these questions.
+- The questions were written by an LLM from the same documents, and there is no separate held-out set.
+- Per-question results were not saved for these runs, so paired tests are not possible from the committed files; `make eval` now saves them.
+
 ### Load Test (`make loadtest`)
 
 <!-- LOADTEST_TABLE:BEGIN -->
@@ -172,7 +188,7 @@ Captured automatically by `scripts/machine_info.sh` at `2026-12-04T12:10:25Z`:
 
 ---
 
-## Scale benchmark and grounded-generation eval (local, `scale-eval` branch)
+## Scale benchmark and grounded-generation eval (local run)
 
 Full method and tables: [docs/EVAL.md](docs/EVAL.md). All measured on the i5-7360U Mac below
 (Postgres in a 2 vCPU / 2 GiB Colima VM), not on the live instance.
@@ -199,7 +215,7 @@ Full method and tables: [docs/EVAL.md](docs/EVAL.md). All measured on the i5-736
 
 ---
 
-## Bring your own data (`any-data` branch)
+## Bring your own data
 
 Documents can now be ingested into isolated named **collections** while keeping the existing NYC DOHMH corpus as the read-only default `demo` collection:
 
@@ -211,7 +227,7 @@ Documents can now be ingested into isolated named **collections** while keeping 
   rag collections
   ```
 - **API & UI (gated OFF by default):** `UPLOADS_ENABLED=false` by default so public deployments remain unchanged. When `UPLOADS_ENABLED=true`, `POST /collections/{name}/documents` (multipart file upload or JSON `{"url": "..."}` / `{"text": "..."}`), `DELETE /collections/{name}`, and a **"Try your own docs"** panel + collection selector on `/` are enabled. `GET /search` and `POST /ask` accept an optional `collection` parameter (defaulting to `demo`).
-- **Safety guards (`app/safety.py`):** 20 MB per-file limit (`MAX_UPLOAD_BYTES`), 200 files per collection (`MAX_COLLECTION_FILES`), byte-level content sniffing allowlist, and SSRF protection (blocks non-HTTP(S) schemes, `localhost`/`.local`/`.internal`, private/loopback/link-local/reserved IPs on DNS resolution and across redirects, with streaming timeouts and byte caps).
+- **Safety guards (`app/safety.py`):** 20 MB per-file limit (`MAX_UPLOAD_BYTES`), 200 files per collection (`MAX_COLLECTION_FILES`), byte-level content sniffing allowlist, and SSRF protection (blocks non-HTTP(S) schemes, `localhost`/`.local`/`.internal`, and private/loopback/link-local/reserved IPs on DNS resolution and across redirects). Fetches connect directly to the first validated IP on every hop while sending the original `Host` header and TLS SNI hostname, so DNS rebinding cannot redirect a connection. Fetches enforce a byte cap, a 5-redirect cap, a per-read timeout (15 s default), and a 60 s total deadline across all hops.
 
 ---
 
@@ -224,7 +240,7 @@ Off by default (`AUTH_MODE=off`), so the public demo behaves exactly as before. 
 - API-key auth (SHA-256 hashes only in config) and per-tenant collection access with
   `reader` / `writer` / `admin` roles. Another tenant's collection gets a 403, whether or not it
   exists.
-- An append-only `audit_log` table in Postgres: one row per search, ask, ingest, delete,
+- An append-only `audit_log` table in Postgres, written only when `AUTH_MODE=api_key` (with `AUTH_MODE=off`, no rows are written, while `X-Request-ID` is still returned): one row per search, ask, ingest, delete,
   collection list and audit read, including denied requests. Rows hold the query's SHA-256,
   never the query itself. Triggers reject UPDATE, DELETE and TRUNCATE, and rows are hash-chained
   so edits made around the triggers can be detected. `GET /audit` is scoped to the caller's
@@ -248,6 +264,8 @@ Threat model, limits and every setting: [docs/SECURITY.md](docs/SECURITY.md).
   33-document NYC corpus it flags 38 agency phone numbers and email addresses.
 - Extractive refusal baseline on the 60-question grounded set (BM25 only, k=5): refusal
   accuracy 0.67 (95% CI 0.54-0.77), but it wrongly refuses 45% of answerable questions.
+  0.67 refusal accuracy is exactly what always answering would score (40 of the 60 questions
+  are answerable), so it shows no overall gain over that.
   Citation precision 0.35. This is a weak baseline, kept so a real model can be measured
   against it.
 

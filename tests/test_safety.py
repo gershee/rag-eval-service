@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import time
 
 import httpx
 import pytest
@@ -93,9 +94,20 @@ def test_ssrf_allows_public_ip_and_valid_redirect() -> None:
             "cdn.example.com": ["93.184.216.35"],
         }
     )
+    seen: list[tuple[str, str | None, str | None, str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if str(request.url) == "https://example.com/start":
+        seen.append(
+            (
+                request.url.host,
+                request.headers.get("host"),
+                request.extensions.get("sni_hostname"),
+                request.url.path,
+            )
+        )
+        if request.url.path == "/start":
+            assert request.url.host == "93.184.216.34"
+            assert request.headers.get("host") == "example.com"
             return httpx.Response(302, headers={"Location": "https://cdn.example.com/final.md"})
         return httpx.Response(
             200,
@@ -111,6 +123,103 @@ def test_ssrf_allows_public_ip_and_valid_redirect() -> None:
     assert final_url == "https://cdn.example.com/final.md"
     assert "text/markdown" in ctype
     assert b"Public content." in data
+    assert seen == [
+        ("93.184.216.34", "example.com", "example.com", "/start"),
+        ("93.184.216.35", "cdn.example.com", "cdn.example.com", "/final.md"),
+    ]
+
+
+def test_fetch_url_pins_ip_against_dns_rebinding_and_handles_port_ipv6_http() -> None:
+    calls: list[str] = []
+
+    def rebinding_resolver(host: str, port: int, type: int = 0):  # noqa: A002
+        calls.append(host)
+        ip = "93.184.216.34" if len(calls) == 1 else "127.0.0.1"
+        return [(socket.AF_INET, type, 0, "", (ip, port))]
+
+    seen: list[tuple[str, int | None, str | None, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(
+            (
+                request.url.host,
+                request.url.port,
+                request.headers.get("host"),
+                request.extensions.get("sni_hostname"),
+            )
+        )
+        return httpx.Response(200, text="ok", headers={"Content-Type": "text/plain"})
+
+    _, final_url, _ = fetch_url_safely(
+        "https://rebind.example/doc",
+        resolver=rebinding_resolver,
+        transport=httpx.MockTransport(handler),
+    )
+    assert final_url == "https://rebind.example/doc"
+    assert seen == [("93.184.216.34", None, "rebind.example", "rebind.example")]
+
+    # Non-default port and relative redirect keep original hostname and pin every hop.
+    hop_seen: list[tuple[str, int | None, str | None, str | None, str]] = []
+    v6_resolver = _fake_resolver({"v6.example": ["2001:4860:4860::8888"]})
+
+    def port_handler(request: httpx.Request) -> httpx.Response:
+        hop_seen.append(
+            (
+                request.url.host,
+                request.url.port,
+                request.headers.get("host"),
+                request.extensions.get("sni_hostname"),
+                request.url.path,
+            )
+        )
+        if request.url.path == "/a":
+            return httpx.Response(302, headers={"Location": "/b"})
+        return httpx.Response(200, text="done", headers={"Content-Type": "text/plain"})
+
+    _, final_v6, _ = fetch_url_safely(
+        "http://v6.example:8080/a",
+        resolver=v6_resolver,
+        transport=httpx.MockTransport(port_handler),
+    )
+    assert final_v6 == "http://v6.example:8080/b"
+    assert hop_seen == [
+        ("2001:4860:4860::8888", 8080, "v6.example:8080", None, "/a"),
+        ("2001:4860:4860::8888", 8080, "v6.example:8080", None, "/b"),
+    ]
+
+
+def test_fetch_url_enforces_total_timeout_on_slow_drip_and_redirects() -> None:
+    resolver = _fake_resolver({"example.com": ["93.184.216.34"]})
+
+    class _Drip(httpx.SyncByteStream):
+        def __iter__(self):
+            for _ in range(30):
+                time.sleep(0.05)
+                yield b"x"
+
+    t0 = time.monotonic()
+    with pytest.raises(URLFetchError, match="Timed out"):
+        fetch_url_safely(
+            "http://93.184.216.34/drip",
+            timeout_seconds=1.0,
+            total_timeout_seconds=0.2,
+            transport=httpx.MockTransport(lambda _r: httpx.Response(200, stream=_Drip())),
+        )
+    assert time.monotonic() - t0 < 1.0
+
+    def slow_redirect(_request: httpx.Request) -> httpx.Response:
+        time.sleep(0.12)
+        return httpx.Response(302, headers={"Location": "https://example.com/next"})
+
+    with pytest.raises(URLFetchError, match="Timed out"):
+        fetch_url_safely(
+            "https://example.com/start",
+            timeout_seconds=1.0,
+            total_timeout_seconds=0.2,
+            max_redirects=5,
+            resolver=resolver,
+            transport=httpx.MockTransport(slow_redirect),
+        )
 
 
 def test_fetch_url_blocks_redirect_to_private_ip() -> None:

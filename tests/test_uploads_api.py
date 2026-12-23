@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -324,3 +327,70 @@ def test_cli_ingest_refuses_non_local_db_and_ingests_fixtures(
     rc_ok = cli_main(["ingest", str(sample), "--collection", "my-docs", "--strategy", "structure"])
     assert rc_ok == 0
     assert ("my-docs", next(iter(db.documents))[1]) in db.documents
+
+
+def test_upload_and_ask_do_not_block_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = Settings(_env_file=None, uploads_enabled=True, generation_provider="extractive")
+    app = create_app(settings=settings, init_resources=False)
+    app.state.pool = _RecordingDB()
+    app.state.embedder = _DummyEmbedder()
+
+    def slow_fetch(*_args, **_kwargs):
+        time.sleep(0.5)
+        raise __import__("app.safety", fromlist=["URLFetchError"]).URLFetchError("nope")
+
+    def slow_ingest(*_args, **_kwargs):
+        time.sleep(0.5)
+        return {
+            "doc_id": "slow-doc",
+            "title": "Slow",
+            "url": "",
+            "format": "txt",
+            "bytes": 5,
+            "raw_text_chars": 5,
+            "chunks": {"structure": 1},
+            "pii_redactions": {},
+        }
+
+    def slow_bm25(*_args, **_kwargs):
+        time.sleep(0.5)
+        return []
+
+    async def check_nonblocking(coro) -> float:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            task = asyncio.create_task(coro(client))
+            await asyncio.sleep(0.05)
+            t0 = time.monotonic()
+            resp = await client.get("/metrics-lite")
+            elapsed = time.monotonic() - t0
+            assert resp.status_code == 200
+            await task
+            return elapsed
+
+    monkeypatch.setattr("app.main.fetch_url_safely", slow_fetch)
+    dt_fetch = asyncio.run(
+        check_nonblocking(
+            lambda c: c.post("/collections/my-docs/documents", json={"url": "https://example.com"})
+        )
+    )
+    assert dt_fetch < 0.3
+
+    monkeypatch.setattr("app.main.ingest_single_document", slow_ingest)
+    dt_ingest = asyncio.run(
+        check_nonblocking(
+            lambda c: c.post("/collections/my-docs/documents", json={"text": "hello"})
+        )
+    )
+    assert dt_ingest < 0.3
+
+    monkeypatch.setattr("app.main.search_bm25", slow_bm25)
+    dt_ask = asyncio.run(
+        check_nonblocking(
+            lambda c: c.post(
+                "/ask", json={"query": "cold food", "collection": "demo", "mode": "bm25"}
+            )
+        )
+    )
+    assert dt_ask < 0.3

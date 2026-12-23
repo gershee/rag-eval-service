@@ -67,6 +67,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _INGEST_PATH_RE = re.compile(r"^/collections/(.+)/documents$")
 _DELETE_COL_PATH_RE = re.compile(r"^/collections/(.+)$")
+_AUDIT_FIELD_MAX_CHARS = 256
 
 DESCRIPTION = (
     "Hybrid retrieval over 33 public NYC DOHMH restaurant-regulation documents: "
@@ -213,6 +214,10 @@ def _classify_audited_route(method: str, path: str) -> tuple[str | None, str | N
         if match:
             return "delete_collection", urllib.parse.unquote(match.group(1))
     return None, None
+
+
+def _clean_audit_str(value: str, max_len: int = _AUDIT_FIELD_MAX_CHARS) -> str:
+    return value.replace("\x00", "")[:max_len]
 
 
 def _dedupe_doc_ids(hits: list[dict]) -> list[str]:
@@ -382,13 +387,14 @@ def create_app(
     async def audit_and_request_id_middleware(request: Request, call_next) -> Response:
         app_settings: Settings = request.app.state.settings
         action, path_collection = _classify_audited_route(request.method, request.url.path)
-        store = _get_audit_store(request.app)
+        audit_active = app_settings.audit_enabled and app_settings.auth_mode != "off"
+        store = _get_audit_store(request.app) if audit_active else None
 
         inbound_id = (request.headers.get("x-request-id") or "").strip()
         request_id = uuid.uuid4().hex
         if inbound_id and _REQUEST_ID_RE.match(inbound_id):
             already_used = False
-            if app_settings.audit_enabled and action is not None:
+            if audit_active and action is not None and store is not None:
                 try:
                     already_used = await run_in_threadpool(store.has_request_id, inbound_id)
                 except Exception:
@@ -454,22 +460,24 @@ def create_app(
                 preview_scrubber = request.app.state.pii_scrubber or PIIScrubber()
                 query_preview = preview_scrubber.scrub_text(raw_query)[:200]
 
-            event = AuditEvent(
-                request_id=request_id,
-                tenant_id=str(tenant_id),
-                key_id=str(key_id) if key_id is not None else None,
-                action=action,
-                method=request.method.upper(),
-                path=request.url.path,
-                collection=str(collection) if collection is not None else None,
-                query_sha256=str(q_hash) if q_hash is not None else None,
-                query_preview=query_preview,
-                retrieved_doc_ids=tuple(audit_ctx.get("retrieved_doc_ids") or ()),
-                latency_ms=latency_ms,
-                status=status_code,
-            )
+            clean_path = _clean_audit_str(request.url.path)
+            clean_collection = _clean_audit_str(str(collection)) if collection is not None else None
 
-            if app_settings.audit_enabled:
+            if audit_active and store is not None:
+                event = AuditEvent(
+                    request_id=request_id,
+                    tenant_id=str(tenant_id),
+                    key_id=str(key_id) if key_id is not None else None,
+                    action=action,
+                    method=request.method.upper(),
+                    path=clean_path,
+                    collection=clean_collection,
+                    query_sha256=str(q_hash) if q_hash is not None else None,
+                    query_preview=query_preview,
+                    retrieved_doc_ids=tuple(audit_ctx.get("retrieved_doc_ids") or ()),
+                    latency_ms=latency_ms,
+                    status=status_code,
+                )
                 try:
                     await run_in_threadpool(store.append, event)
                 except Exception as audit_exc:
@@ -491,7 +499,7 @@ def create_app(
                 request_id,
                 tenant_id,
                 action,
-                collection or "-",
+                clean_collection or "-",
                 status_code,
                 latency_ms,
             )
@@ -727,7 +735,9 @@ def create_app(
                     app_settings.max_upload_bytes * 10 + 1024 * 1024,
                 )
                 body = await read_request_body_limited(request, max_body)
-                fields, items = parse_multipart_form(request.headers.get("content-type", ""), body)
+                fields, items = await run_in_threadpool(
+                    parse_multipart_form, request.headers.get("content-type", ""), body
+                )
                 if "title" in fields and fields["title"]:
                     explicit_title = fields["title"][0]
                 if "strategy" in fields and fields["strategy"]:
@@ -735,7 +745,8 @@ def create_app(
                 for raw_url in fields.get("url", []):
                     clean_url = raw_url.strip()
                     if clean_url:
-                        data, final_url, fetched_ctype = fetch_url_safely(
+                        data, final_url, fetched_ctype = await run_in_threadpool(
+                            fetch_url_safely,
                             clean_url,
                             timeout_seconds=app_settings.url_fetch_timeout_seconds,
                             max_bytes=app_settings.max_upload_bytes,
@@ -766,7 +777,8 @@ def create_app(
                     explicit_title = payload["title"]
 
                 if isinstance(payload.get("url"), str) and payload["url"].strip():
-                    data, final_url, fetched_ctype = fetch_url_safely(
+                    data, final_url, fetched_ctype = await run_in_threadpool(
+                        fetch_url_safely,
                         payload["url"].strip(),
                         timeout_seconds=app_settings.url_fetch_timeout_seconds,
                         max_bytes=app_settings.max_upload_bytes,
@@ -831,36 +843,41 @@ def create_app(
                 if (app_settings.pii_scrub_enabled and app_settings.pii_scrub_ingest)
                 else None
             )
-            ingested: list[IngestedDocumentSummary] = []
-            with pool.connection() as conn:
-                for item in items:
-                    summary = ingest_single_document(
-                        conn,
-                        collection=col,
-                        data=item.data,
-                        embedder=embedder,
-                        settings=app_settings,
-                        filename=item.filename,
-                        content_type=item.content_type,
-                        source_url=item.source_url,
-                        explicit_title=explicit_title if len(items) == 1 else None,
-                        strategies=strategies,
-                        scrubber=ingest_scrubber,
-                    )
-                    ingested.append(IngestedDocumentSummary(**summary))
 
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "SELECT COUNT(*) FROM documents WHERE collection = %s;",
-                        (col,),
-                    )
-                    total_docs = int(cur.fetchone()[0])
-                    cur.execute(
-                        "SELECT strategy, COUNT(*) FROM chunks "
-                        "WHERE collection = %s GROUP BY strategy;",
-                        (col,),
-                    )
-                    total_chunks = {row[0]: int(row[1]) for row in cur.fetchall()}
+            def _ingest_and_count() -> tuple[list[IngestedDocumentSummary], int, dict[str, int]]:
+                ingested_list: list[IngestedDocumentSummary] = []
+                with pool.connection() as conn:
+                    for item in items:
+                        summary = ingest_single_document(
+                            conn,
+                            collection=col,
+                            data=item.data,
+                            embedder=embedder,
+                            settings=app_settings,
+                            filename=item.filename,
+                            content_type=item.content_type,
+                            source_url=item.source_url,
+                            explicit_title=explicit_title if len(items) == 1 else None,
+                            strategies=strategies,
+                            scrubber=ingest_scrubber,
+                        )
+                        ingested_list.append(IngestedDocumentSummary(**summary))
+
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT COUNT(*) FROM documents WHERE collection = %s;",
+                            (col,),
+                        )
+                        total_docs_val = int(cur.fetchone()[0])
+                        cur.execute(
+                            "SELECT strategy, COUNT(*) FROM chunks "
+                            "WHERE collection = %s GROUP BY strategy;",
+                            (col,),
+                        )
+                        total_chunks_val = {row[0]: int(row[1]) for row in cur.fetchall()}
+                return ingested_list, total_docs_val, total_chunks_val
+
+            ingested, total_docs, total_chunks = await run_in_threadpool(_ingest_and_count)
 
             return UploadDocumentsResponse(
                 collection=col,
@@ -973,7 +990,8 @@ def create_app(
                 ),
             )
 
-        hits, _ = _run_retrieval(
+        hits, _ = await run_in_threadpool(
+            _run_retrieval,
             request=request,
             query=body.query,
             collection=col,
@@ -985,7 +1003,7 @@ def create_app(
 
         if app_settings.generation_provider == "extractive":
             agent: GroundedAgent = request.app.state.grounded_agent
-            result = agent.answer(body.query, hits)
+            result = await run_in_threadpool(agent.answer, body.query, hits)
             return AskResponse(
                 query=body.query,
                 collection=col,

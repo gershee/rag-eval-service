@@ -6,10 +6,12 @@ import io
 import ipaddress
 import re
 import socket
+import time
 import urllib.parse
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -282,30 +284,76 @@ def validate_url_for_ssrf(
     return url, resolved_ips
 
 
+def _build_pinned_request(
+    url: str, pinned_ip: str
+) -> tuple[str, dict[str, str], dict[str, Any] | None]:
+    """Rewrite URL host to a validated IP while preserving Host header and TLS SNI hostname."""
+    parsed = urllib.parse.urlparse(url)
+    scheme = parsed.scheme.lower()
+    orig_host = (parsed.hostname or "").strip().rstrip(".")
+    port = parsed.port
+    default_port = 443 if scheme == "https" else 80
+    non_default_port = port is not None and port != default_port
+
+    ip_host = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    pinned_netloc = f"{ip_host}:{port}" if non_default_port else ip_host
+    pinned_url = urllib.parse.urlunparse(parsed._replace(netloc=pinned_netloc))
+
+    orig_host_hdr = f"[{orig_host}]" if ":" in orig_host else orig_host
+    host_header = f"{orig_host_hdr}:{port}" if non_default_port else orig_host_hdr
+    headers = {"User-Agent": "rag-eval-service/0.1", "Host": host_header}
+    extensions: dict[str, Any] | None = {"sni_hostname": orig_host} if scheme == "https" else None
+    return pinned_url, headers, extensions
+
+
 def fetch_url_safely(
     url: str,
     *,
     timeout_seconds: float = 15.0,
+    total_timeout_seconds: float = 60.0,
     max_bytes: int = 20 * 1024 * 1024,
     max_redirects: int = 5,
     resolver: Callable[..., list] = socket.getaddrinfo,
     transport: httpx.BaseTransport | None = None,
 ) -> tuple[bytes, str, str]:
-    """Fetch an HTTP(S) URL with SSRF validation on every hop, timeout, and streaming byte cap."""
-    timeout = httpx.Timeout(
-        connect=min(5.0, timeout_seconds),
-        read=timeout_seconds,
-        write=5.0,
-        pool=5.0,
-    )
+    """Fetch an HTTP(S) URL with SSRF pinning on every hop, timeouts, and streaming byte cap."""
     current_url = url.strip()
-    headers = {"User-Agent": "rag-eval-service/0.1"}
+    deadline = time.monotonic() + total_timeout_seconds
 
-    with httpx.Client(follow_redirects=False, timeout=timeout, transport=transport) as client:
+    with httpx.Client(follow_redirects=False, transport=transport) as client:
         for _ in range(max_redirects + 1):
-            validate_url_for_ssrf(current_url, resolver=resolver)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise URLFetchError(
+                    f"Timed out fetching URL {current_url}: exceeded {total_timeout_seconds}s total"
+                )
+            _, resolved_ips = validate_url_for_ssrf(current_url, resolver=resolver)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise URLFetchError(
+                    f"Timed out fetching URL {current_url}: exceeded {total_timeout_seconds}s total"
+                )
+            pinned_url, headers, extensions = _build_pinned_request(current_url, resolved_ips[0])
+            hop_read = min(timeout_seconds, remaining)
+            hop_timeout = httpx.Timeout(
+                connect=min(5.0, hop_read),
+                read=hop_read,
+                write=min(5.0, remaining),
+                pool=min(5.0, remaining),
+            )
             try:
-                with client.stream("GET", current_url, headers=headers) as resp:
+                with client.stream(
+                    "GET",
+                    pinned_url,
+                    headers=headers,
+                    timeout=hop_timeout,
+                    extensions=extensions,
+                ) as resp:
+                    if time.monotonic() > deadline:
+                        raise URLFetchError(
+                            f"Timed out fetching URL {current_url}: "
+                            f"exceeded {total_timeout_seconds}s total"
+                        )
                     if resp.status_code in {301, 302, 303, 307, 308}:
                         location = resp.headers.get("location")
                         if not location:
@@ -331,7 +379,12 @@ def fetch_url_safely(
                             pass
 
                     buf = bytearray()
-                    for chunk in resp.iter_bytes(chunk_size=65536):
+                    for chunk in resp.iter_bytes():
+                        if time.monotonic() > deadline:
+                            raise URLFetchError(
+                                f"Timed out fetching URL {current_url}: "
+                                f"exceeded {total_timeout_seconds}s total"
+                            )
                         buf.extend(chunk)
                         if len(buf) > max_bytes:
                             raise SizeLimitError(
