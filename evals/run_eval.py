@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.metrics import is_chunk_relevant, mrr_at_k, ndcg_at_k, recall_at_k
+from evals.grounded_metrics import wilson_ci
 
 STRATEGIES: tuple[str, ...] = ("fixed", "structure")
 MODES: tuple[str, ...] = ("vector", "bm25", "hybrid")
@@ -78,6 +79,7 @@ def evaluate_condition(
     mode: str,
     k: int = 10,
     collection: str = "demo",
+    per_question_out: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
     recall5_scores: list[float] = []
     recall10_scores: list[float] = []
@@ -101,7 +103,8 @@ def evaluate_condition(
         # artificially inflate nDCG or Recall above 1.0.
         relevances: list[int] = []
         found_gold = False
-        for hit in hits:
+        first_rank: int | None = None
+        for rank, hit in enumerate(hits, start=1):
             matched = is_chunk_relevant(
                 chunk_doc_id=hit["doc_id"],
                 chunk_char_start=int(hit["char_start"]),
@@ -115,20 +118,38 @@ def evaluate_condition(
             if matched and not found_gold:
                 relevances.append(1)
                 found_gold = True
+                first_rank = rank
             else:
                 relevances.append(0)
+
+        if per_question_out is not None:
+            per_question_out.append(
+                {
+                    "qid": qa["qid"],
+                    "strategy": strategy,
+                    "mode": mode,
+                    "first_relevant_rank": first_rank,
+                    "latency_ms": round(latency_ms, 3),
+                }
+            )
 
         recall5_scores.append(recall_at_k(relevances, total_relevant=1, k=5))
         recall10_scores.append(recall_at_k(relevances, total_relevant=1, k=10))
         mrr10_scores.append(mrr_at_k(relevances, k=10))
         ndcg10_scores.append(ndcg_at_k(relevances, total_relevant=1, k=10))
 
+    n = len(qa_records)
+    hits5 = sum(1 for s in recall5_scores if s > 0)
+    hits10 = sum(1 for s in recall10_scores if s > 0)
+
     return {
         "strategy": strategy,
         "mode": mode,
-        "num_queries": len(qa_records),
+        "num_queries": n,
         "recall_at_5": round(statistics.mean(recall5_scores), 4),
+        "recall_at_5_ci95": list(wilson_ci(hits5, n)),
         "recall_at_10": round(statistics.mean(recall10_scores), 4),
+        "recall_at_10_ci95": list(wilson_ci(hits10, n)),
         "mrr_at_10": round(statistics.mean(mrr10_scores), 4),
         "ndcg_at_10": round(statistics.mean(ndcg10_scores), 4),
         "mean_latency_ms": round(statistics.mean(latencies_ms), 2),
@@ -162,6 +183,9 @@ def main() -> None:
     parser.add_argument("--corpus-limit", type=int, default=None)
     parser.add_argument("--out-json", type=Path, default=Path("results/eval_results.json"))
     parser.add_argument("--out-md", type=Path, default=Path("results/eval_results.md"))
+    parser.add_argument(
+        "--out-per-question", type=Path, default=Path("results/eval_per_question.jsonl")
+    )
     parser.add_argument("--min-recall10", type=float, default=None)
     parser.add_argument("--collection", default="demo")
     args = parser.parse_args()
@@ -188,6 +212,7 @@ def main() -> None:
         )
 
     rows = []
+    per_question_rows: list[dict[str, object]] = []
     for strategy in STRATEGIES:
         for mode in MODES:
             res = evaluate_condition(
@@ -197,6 +222,7 @@ def main() -> None:
                 mode=mode,
                 k=10,
                 collection=args.collection,
+                per_question_out=per_question_rows,
             )
             rows.append(res)
             print(
@@ -221,7 +247,12 @@ def main() -> None:
     args.out_json.parent.mkdir(parents=True, exist_ok=True)
     args.out_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     args.out_md.write_text(render_markdown_table(summary), encoding="utf-8")
-    print(f"Wrote {args.out_json} and {args.out_md}")
+    args.out_per_question.parent.mkdir(parents=True, exist_ok=True)
+    args.out_per_question.write_text(
+        "".join(json.dumps(row) + "\n" for row in per_question_rows),
+        encoding="utf-8",
+    )
+    print(f"Wrote {args.out_json}, {args.out_md}, and {args.out_per_question}")
 
     if args.min_recall10 is not None:
         hybrid_r10 = max(float(r["recall_at_10"]) for r in rows if r["mode"] == "hybrid")

@@ -174,14 +174,14 @@ class TenantRegistry:
                             f"Overlapping collection ownership for {pat!r} "
                             f"between {prev_tenant!r} and {tenant_id!r}."
                         )
-                    if not _is_glob(pat) and _is_glob(prev_pat) and fnmatchcase(pat, prev_pat):
+                    if _is_glob(prev_pat) and fnmatchcase(pat, prev_pat):
                         raise ValueError(
-                            f"Overlapping collection ownership: literal {pat!r} ({tenant_id!r}) "
+                            f"Overlapping collection ownership: {pat!r} ({tenant_id!r}) "
                             f"matches pattern {prev_pat!r} ({prev_tenant!r})."
                         )
-                    if _is_glob(pat) and not _is_glob(prev_pat) and fnmatchcase(prev_pat, pat):
+                    if _is_glob(pat) and fnmatchcase(prev_pat, pat):
                         raise ValueError(
-                            f"Overlapping collection ownership: literal {prev_pat!r} "
+                            f"Overlapping collection ownership: {prev_pat!r} "
                             f"({prev_tenant!r}) matches pattern {pat!r} ({tenant_id!r})."
                         )
                 owned_patterns.append((tenant_id, pat))
