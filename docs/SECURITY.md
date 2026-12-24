@@ -2,7 +2,7 @@
 
 This document describes the threat model, controls, configuration, and known limitations of the multi-tenant security features added to `rag-eval-service`.
 
-By default (`AUTH_MODE=off`), the service behaves identically to the single-tenant public demo. No audit rows are written in that mode, while `X-Request-ID` is still returned on every response. Enabling `AUTH_MODE=api_key` activates tenant authentication, collection-level RBAC, audit logging, and the tenant-scoped `/audit` API.
+By default (`AUTH_MODE=off`), the service behaves identically to the single-tenant public demo. No audit rows are written in that mode; every response still carries an `X-Request-ID`. Enabling `AUTH_MODE=api_key` activates tenant authentication, collection-level RBAC, audit logging, and the tenant-scoped `/audit` API.
 
 ---
 
@@ -29,11 +29,11 @@ By default (`AUTH_MODE=off`), the service behaves identically to the single-tena
 
 ### 3. Immutable Append-Only Audit Log
 
-- **When active:** The audit store is active only when `AUTH_MODE=api_key` and `AUDIT_ENABLED=true`. With `AUTH_MODE=off`, the middleware does not call `has_request_id` or `append`, and `AUDIT_FAIL_CLOSED` does not trigger 503 responses. `X-Request-ID` is still assigned or echoed on every response.
+- **When active:** The audit store is active only when `AUTH_MODE=api_key` and `AUDIT_ENABLED=true`. With `AUTH_MODE=off` the middleware never touches the audit table, so `AUDIT_FAIL_CLOSED` has no effect.
 - **Coverage:** When active, middleware assigns or validates `X-Request-ID` on every response and records one `audit_log` row for every request to `GET /search`, `POST /ask`, `POST /collections/{name}/documents`, `DELETE /collections/{name}`, `GET /collections`, `GET /audit`, and `GET /audit/verify`, including `401`/`403`/`404`/`422`/`5xx` outcomes.
 - **Field limits:** `path` and `collection` are stripped of NUL bytes and truncated to 256 characters before building the `AuditEvent`.
 - **Privacy:** Only `query_sha256` (SHA-256 of the raw query) is recorded by default. Raw queries are never stored. If `AUDIT_STORE_QUERY_PREVIEW=true`, a PII-scrubbed preview truncated to 200 characters is stored in `query_preview`.
-- **Fail-closed default:** When `AUDIT_FAIL_CLOSED=true` (default), if appending the audit row fails, the middleware discards the response and returns HTTP `503`.
+- **Fail-closed default:** When `AUDIT_FAIL_CLOSED=true` (default), if appending the audit row fails, the middleware discards the response and returns HTTP `503`. The row is written after the request is handled, so by then an upload or delete has already gone through. A `503` on a write means it is missing from the log, not that it didn't happen.
 - **Database immutability:** `BEFORE UPDATE OR DELETE` (row-level) and `BEFORE TRUNCATE` (statement-level) triggers execute `audit_log_block_mutation()`, raising an exception (`audit_log is append-only`).
 - **Tamper-evident hash chain:** Inserts serialize on a transaction-scoped PostgreSQL advisory lock (`pg_advisory_xact_lock`), read the previous row's `row_hash` (genesis = 64 zeros), and store `row_hash = sha256(prev_hash + "|" + canonical_json)`. Admins can verify the chain via `GET /audit/verify`.
 - **Limits (important):**
@@ -59,8 +59,8 @@ By default (`AUTH_MODE=off`), the service behaves identically to the single-tena
 ### 6. URL Fetch and SSRF Guards (`app/safety.py`)
 
 - **Scheme, host, and IP checks:** Only `http` and `https` URLs without credentials are allowed. `localhost`, `.localhost`, `.local`, `.internal`, and any non-public IP (private, loopback, link-local, multicast, reserved, unspecified, or IPv4-mapped equivalents) are blocked before connecting.
-- **DNS pinning:** After resolving and validating all returned IPs, `fetch_url_safely` connects directly to the first validated IP address (bracketed for IPv6). It sends the original `Host` header (including non-default ports) and, for HTTPS, passes `extensions={"sni_hostname": <original host>}` so TLS certificate checks still verify the hostname. Redirects are validated and pinned on every hop, and the returned final URL keeps the original hostname form.
-- **Limits:** 20 MB maximum response size (`MAX_UPLOAD_BYTES`), 5 redirects maximum, 15 s per-read timeout (`URL_FETCH_TIMEOUT_SECONDS`), and a 60 s total deadline across all hops (`total_timeout_seconds`). The body stream is read chunk by chunk without a large fixed chunk size so slow-drip responses trip the deadline promptly.
+- **DNS pinning:** After resolving and validating all returned IPs, `fetch_url_safely` connects directly to those addresses, trying the next one if a connection fails. It sends the original `Host` header (including non-default ports) and, for HTTPS, passes `extensions={"sni_hostname": <original host>}` so TLS certificate checks still verify the hostname. Redirects are validated and pinned on every hop, and the returned final URL keeps the original hostname form.
+- **Limits:** 20 MB maximum response size (`MAX_UPLOAD_BYTES`), 5 redirects maximum, 15 s per-read timeout (`URL_FETCH_TIMEOUT_SECONDS`), and a 60 s total limit (`total_timeout_seconds`), checked between hops and on every body chunk. A server that sends its response headers very slowly can outlast the total limit, because each read only has to beat the 15 s timeout.
 
 ---
 
@@ -92,5 +92,5 @@ By default (`AUTH_MODE=off`), the service behaves identically to the single-tena
 - If a client resends an `X-Request-ID` that is already in the log, the server issues a fresh
   one. Two concurrent requests with the same new ID can race the unique constraint; with
   `AUDIT_FAIL_CLOSED=true` the loser gets a 503.
-- Retrieval in the eval is BM25 only (hash embeddings, no model download), and the agent is a
+- Retrieval in the eval is keyword search only (hash embeddings, no model download), and the agent is a
   deterministic extractive baseline, not an LLM.

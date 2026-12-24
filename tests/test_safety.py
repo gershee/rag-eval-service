@@ -268,3 +268,52 @@ def test_fetch_url_enforces_size_limit_and_timeout() -> None:
             resolver=resolver,
             transport=httpx.MockTransport(timeout_handler),
         )
+
+
+def _addrinfo(*ips: str):
+    return lambda host, port, type=None: [(0, 0, 0, "", (ip, port)) for ip in ips]
+
+
+def test_fetch_tries_next_validated_ip_when_connect_fails() -> None:
+    tried: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        tried.append(req.url.host)
+        if ":" in req.url.host:
+            raise httpx.ConnectError("no route to host", request=req)
+        return httpx.Response(200, text="hi", headers={"content-type": "text/plain"})
+
+    data, final_url, _ = fetch_url_safely(
+        "https://example.com/x",
+        resolver=_addrinfo("2606:4700::1111", "93.184.216.34"),
+        transport=httpx.MockTransport(handler),
+    )
+    assert (data, final_url) == (b"hi", "https://example.com/x")
+    assert tried == ["2606:4700::1111", "93.184.216.34"]
+
+
+def test_fetch_reports_connect_error_when_every_ip_fails() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=req)
+
+    with pytest.raises(URLFetchError, match="refused"):
+        fetch_url_safely(
+            "https://example.com/x",
+            resolver=_addrinfo("93.184.216.34"),
+            transport=httpx.MockTransport(handler),
+        )
+
+
+def test_fetch_uses_ascii_form_of_international_hostname() -> None:
+    seen: list[tuple[str, str]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((req.headers["host"], req.extensions["sni_hostname"]))
+        return httpx.Response(200, text="hi", headers={"content-type": "text/plain"})
+
+    fetch_url_safely(
+        "https://bücher.example/x",
+        resolver=_addrinfo("93.184.216.34"),
+        transport=httpx.MockTransport(handler),
+    )
+    assert seen == [("xn--bcher-kva.example", "xn--bcher-kva.example")]

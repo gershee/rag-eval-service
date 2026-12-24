@@ -4,9 +4,9 @@ A containerized FastAPI + PostgreSQL 16 (`pgvector`) retrieval, optional RAG gen
 
 **Status:**
 
-- Retrieval is live on the demo.
-- Answer generation is off on the demo because neither generator tested is good enough: `qwen2.5:0.5b` refused 0 of 10 unanswerable questions and never cited the right passage, and the extractive baseline wrongly refuses 45% of answerable questions.
-- Uploads and multi-tenant mode are in the code, off on the demo.
+- Search works on the live demo.
+- Answer generation is off there, because neither generator I tested is good enough. `qwen2.5:0.5b` answered all 10 questions it should have refused and never cited the right passage. The extractive baseline refuses 45% of the questions it could answer.
+- Uploads and multi-tenant mode are in the code but off on the demo.
 
 ---
 
@@ -43,7 +43,7 @@ Reading these numbers:
   vs 0.5444 cloud). Embeddings were regenerated with the ONNX runtime, so tiny float differences can
   reorder near-tied candidates; I did not investigate further.
 - **Latency is much higher than the local numbers below.** The free instance has a fraction of a CPU,
-  so embedding the query (the vector and hybrid paths) takes about a second; the BM25 path, which
+  so embedding the query (the vector and hybrid paths) takes about a second; the keyword path, which
   needs no embedding, stays under 0.1 s server-side. Do not compare these to the load-test table.
 - **Cold start:** Render Free spins the service down after 15 minutes without inbound traffic. The next
   request waits while the container restarts and loads the model (22.6 s in my one measurement; that
@@ -147,13 +147,12 @@ Evaluated against `http://127.0.0.1:8000` via `GET /search` (66 queries, 33 inge
 
 **Reading this table:**
 
-- `bm25` is the API's name for Postgres full-text ranking (`ts_rank_cd`). It is keyword search, not true BM25: it has no inverse document frequency term.
-- There are 66 questions, so the 95% Wilson interval on Recall@10 of 0.8485 (56 of 66) is 0.74 to 0.92.
-- The top configurations are within noise of each other at Recall@10.
-- Hybrid fusion helped `fixed` chunks at Recall@5 (49 of 66 vs 41) but hurt `structure` chunks (43 of 66 vs 51). On this set the demo default (`structure`/`hybrid`) is not the best choice for the first 5 results: `structure`/`vector` finds more.
-- Chunk sizes and RRF `k=60` were set before the eval was first run and have not been changed since, so they were not tuned on these questions.
-- The questions were written by an LLM from the same documents, and there is no separate held-out set.
-- Per-question results were not saved for these runs, so paired tests are not possible from the committed files; `make eval` now saves them.
+- `bm25` is the API's name for Postgres full-text ranking (`ts_rank_cd`). It isn't true BM25, because it doesn't weight rare words more heavily (no inverse document frequency).
+- With only 66 questions, the 95% Wilson interval on the best Recall@10 (0.8485, 56 of 66) runs from 0.74 to 0.92. That is too wide to rank the top configurations.
+- The demo's default, `structure`/`hybrid`, is not the best setup for the first 5 results. It finds 43 of 66; `structure`/`vector` finds 51. With `fixed` chunks, hybrid does better than vector (49 vs 41).
+- Chunk sizes and RRF `k=60` were committed together with the first eval and haven't changed since.
+- An LLM wrote the questions from the same documents, and there is no held-out set.
+- These runs didn't save per-question results, so the setups can't be compared question by question. `make eval` saves them now.
 
 ### Load Test (`make loadtest`)
 
@@ -199,7 +198,7 @@ Full method and tables: [docs/EVAL.md](docs/EVAL.md). All measured on the i5-736
   [corpus_scale/README.md](corpus_scale/README.md).
 - **Retrieval held up with in-domain distractors:** on the same 66 questions, structure/hybrid
   Recall@10 stayed 0.8485 and structure/vector went 0.8485 -> 0.8333; fixed/hybrid dropped
-  0.8333 -> 0.7727 (BM25 pulls federal passages into the fusion).
+  0.8333 -> 0.7727 (keyword search pulls federal passages into the fusion).
 - **pgvector HNSW** (m=16, ef_construction=64): build 0.44 s / 1.23 s / 2.00 s at
   1,528 / 4,000 / 8,014 vectors; at `ef_search=80` Recall@10 vs exact 0.9955 / 0.9940 / 0.9975
   with p50 1.9-2.2 ms and p99 3.1-4.6 ms (client wall time); exact scan p50 grows 2.2 -> 4.8 ms.
@@ -227,7 +226,7 @@ Documents can now be ingested into isolated named **collections** while keeping 
   rag collections
   ```
 - **API & UI (gated OFF by default):** `UPLOADS_ENABLED=false` by default so public deployments remain unchanged. When `UPLOADS_ENABLED=true`, `POST /collections/{name}/documents` (multipart file upload or JSON `{"url": "..."}` / `{"text": "..."}`), `DELETE /collections/{name}`, and a **"Try your own docs"** panel + collection selector on `/` are enabled. `GET /search` and `POST /ask` accept an optional `collection` parameter (defaulting to `demo`).
-- **Safety guards (`app/safety.py`):** 20 MB per-file limit (`MAX_UPLOAD_BYTES`), 200 files per collection (`MAX_COLLECTION_FILES`), byte-level content sniffing allowlist, and SSRF protection (blocks non-HTTP(S) schemes, `localhost`/`.local`/`.internal`, and private/loopback/link-local/reserved IPs on DNS resolution and across redirects). Fetches connect directly to the first validated IP on every hop while sending the original `Host` header and TLS SNI hostname, so DNS rebinding cannot redirect a connection. Fetches enforce a byte cap, a 5-redirect cap, a per-read timeout (15 s default), and a 60 s total deadline across all hops.
+- **Safety guards (`app/safety.py`):** 20 MB per-file limit (`MAX_UPLOAD_BYTES`), 200 files per collection (`MAX_COLLECTION_FILES`), byte-level content sniffing allowlist, and SSRF protection (blocks non-HTTP(S) schemes, `localhost`/`.local`/`.internal`, and private/loopback/link-local/reserved IPs on DNS resolution and across redirects). On every hop the fetch connects only to an IP address it has already checked, so a DNS answer that changes in between can't redirect it, and TLS certificates are still checked against the hostname. There is a byte cap, a 5-redirect cap, a 15 s read timeout, and a 60 s limit checked between hops and as the body arrives.
 
 ---
 
@@ -240,7 +239,7 @@ Off by default (`AUTH_MODE=off`), so the public demo behaves exactly as before. 
 - API-key auth (SHA-256 hashes only in config) and per-tenant collection access with
   `reader` / `writer` / `admin` roles. Another tenant's collection gets a 403, whether or not it
   exists.
-- An append-only `audit_log` table in Postgres, written only when `AUTH_MODE=api_key` (with `AUTH_MODE=off`, no rows are written, while `X-Request-ID` is still returned): one row per search, ask, ingest, delete,
+- An append-only `audit_log` table in Postgres, written only when `AUTH_MODE=api_key`: one row per search, ask, ingest, delete,
   collection list and audit read, including denied requests. Rows hold the query's SHA-256,
   never the query itself. Triggers reject UPDATE, DELETE and TRUNCATE, and rows are hash-chained
   so edits made around the triggers can be detected. `GET /audit` is scoped to the caller's
@@ -262,10 +261,9 @@ Threat model, limits and every setting: [docs/SECURITY.md](docs/SECURITY.md).
 - PII: no misses or false hits on 48 labelled fixtures. These fixtures were written alongside
   the scrubber, so read this as a regression check rather than an accuracy figure. On the
   33-document NYC corpus it flags 38 agency phone numbers and email addresses.
-- Extractive refusal baseline on the 60-question grounded set (BM25 only, k=5): refusal
+- Extractive refusal baseline on the 60-question grounded set (keyword search only, k=5): refusal
   accuracy 0.67 (95% CI 0.54-0.77), but it wrongly refuses 45% of answerable questions.
-  0.67 refusal accuracy is exactly what always answering would score (40 of the 60 questions
-  are answerable), so it shows no overall gain over that.
+  Answering every question would also score 0.67, because 40 of the 60 are answerable.
   Citation precision 0.35. This is a weak baseline, kept so a real model can be measured
   against it.
 

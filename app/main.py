@@ -490,7 +490,7 @@ def create_app(
                     if app_settings.audit_fail_closed:
                         return JSONResponse(
                             status_code=503,
-                            content={"detail": "Audit log unavailable; request not served."},
+                            content={"detail": "Audit log unavailable; response withheld."},
                             headers={"X-Request-ID": request_id},
                         )
 

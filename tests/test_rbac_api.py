@@ -373,7 +373,7 @@ def test_audit_fail_closed_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
             headers={"X-API-Key": "acme-key"},
         )
     assert resp.status_code == 503
-    assert resp.json()["detail"] == "Audit log unavailable; request not served."
+    assert resp.json()["detail"] == "Audit log unavailable; response withheld."
 
 
 def test_auth_mode_off_blocks_audit_and_keeps_search_open(monkeypatch: pytest.MonkeyPatch) -> None:

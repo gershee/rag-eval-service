@@ -10,6 +10,7 @@ import time
 import urllib.parse
 import zipfile
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -290,7 +291,8 @@ def _build_pinned_request(
     """Rewrite URL host to a validated IP while preserving Host header and TLS SNI hostname."""
     parsed = urllib.parse.urlparse(url)
     scheme = parsed.scheme.lower()
-    orig_host = (parsed.hostname or "").strip().rstrip(".")
+    # raw_host is the ASCII form: a Host header and SNI name can't hold "bücher.example".
+    orig_host = httpx.URL(url).raw_host.decode("ascii").rstrip(".")
     port = parsed.port
     default_port = 443 if scheme == "https" else 80
     non_default_port = port is not None and port != default_port
@@ -304,6 +306,30 @@ def _build_pinned_request(
     headers = {"User-Agent": "rag-eval-service/0.1", "Host": host_header}
     extensions: dict[str, Any] | None = {"sni_hostname": orig_host} if scheme == "https" else None
     return pinned_url, headers, extensions
+
+
+def _open_pinned(
+    client: httpx.Client, url: str, ips: list[str], timeout_seconds: float, deadline: float
+) -> httpx.Response:
+    """Open ``url`` on the first validated IP that accepts a connection."""
+    last_exc: httpx.HTTPError | None = None
+    for ip in dict.fromkeys(ips):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        pinned_url, headers, extensions = _build_pinned_request(url, ip)
+        read = min(timeout_seconds, remaining)
+        timeout = httpx.Timeout(
+            connect=min(5.0, read), read=read, write=min(5.0, remaining), pool=min(5.0, remaining)
+        )
+        request = client.build_request(
+            "GET", pinned_url, headers=headers, timeout=timeout, extensions=extensions
+        )
+        try:
+            return client.send(request, stream=True)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            last_exc = exc
+    raise last_exc or httpx.ConnectTimeout("no time left to connect")
 
 
 def fetch_url_safely(
@@ -333,21 +359,9 @@ def fetch_url_safely(
                 raise URLFetchError(
                     f"Timed out fetching URL {current_url}: exceeded {total_timeout_seconds}s total"
                 )
-            pinned_url, headers, extensions = _build_pinned_request(current_url, resolved_ips[0])
-            hop_read = min(timeout_seconds, remaining)
-            hop_timeout = httpx.Timeout(
-                connect=min(5.0, hop_read),
-                read=hop_read,
-                write=min(5.0, remaining),
-                pool=min(5.0, remaining),
-            )
             try:
-                with client.stream(
-                    "GET",
-                    pinned_url,
-                    headers=headers,
-                    timeout=hop_timeout,
-                    extensions=extensions,
+                with closing(
+                    _open_pinned(client, current_url, resolved_ips, timeout_seconds, deadline)
                 ) as resp:
                     if time.monotonic() > deadline:
                         raise URLFetchError(
@@ -397,7 +411,7 @@ def fetch_url_safely(
                 raise
             except httpx.TimeoutException as exc:
                 raise URLFetchError(f"Timed out fetching URL {current_url}: {exc}") from exc
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, httpx.InvalidURL) as exc:
                 raise URLFetchError(f"HTTP error fetching URL {current_url}: {exc}") from exc
 
     raise URLFetchError(f"Exceeded maximum redirects ({max_redirects}) fetching {url}")
