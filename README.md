@@ -295,3 +295,9 @@ Cloud deployment notes (Fly.io and Google Cloud Run + Supabase pgvector, marked 
 - **LLM-assisted QA labels:** Questions and evidence spans in `evals/qa.jsonl` were authored by an LLM reading real passages. Every evidence span is programmatically verified verbatim against extracted text, and a 15-pair sample is saved in [evals/spotcheck_sample.md](evals/spotcheck_sample.md), **but no human has fully reviewed all 66 labels yet**.
 - **Single-passage ground truth:** Each question maps to one gold evidence passage; duplicate mentions of a rule across multiple documents (e.g., Article 81 vs. the Article 81 Reference Book) are not exhaustively annotated as multi-doc ground truth.
 - **Local hardware benchmark:** Measured benchmarks run locally on a 2-core Intel MacBook inside a Colima VM (4 vCPU / 4 GB RAM) with `UVICORN_WORKERS=1`, not production cloud infrastructure.
+
+---
+
+## License
+
+MIT, see [LICENSE](LICENSE).
